@@ -58,7 +58,7 @@ button{font:inherit}
 
 .logo{position:absolute;z-index:3;left:4cqw;top:2.6cqw;line-height:1}
 
-h1{position:absolute;z-index:3;left:11.2cqw;top:12.2cqw;max-width:42cqw;font-family:var(--f-head);font-weight:300;font-size:max(26px,4.3cqw);line-height:1.16;letter-spacing:-.025em}
+h1{position:absolute;z-index:3;left:50%;transform:translateX(-50%);text-align:center;top:17cqw;width:90cqw;max-width:90cqw;font-family:var(--f-head);font-weight:300;font-size:max(26px,4.3cqw);line-height:1.16;letter-spacing:-.025em}
 h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(--color-3));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-weight:400}
 
 /* EXPLORE: hairline glass box with Tread corner brackets */
@@ -186,7 +186,7 @@ footer .fl{font-family:var(--f-head);font-weight:500;font-size:max(16px,2cqw);le
       <button class="card tl" data-open="search"><div class="art">🔍</div><img class="photo" src="assets/card-1.jpg" alt="" onerror="this.remove()"><h2>Search</h2><span class="n">01</span><i class="bar"></i></button>
       <button class="card tl" data-open="parts"><div class="art">⚙️</div><img class="photo" src="assets/card-2.jpg" alt="" onerror="this.remove()"><h2>Parts</h2><span class="n">02</span><i class="bar"></i></button>
     </div>
-    <button class="card big tr" data-open="featured"><div class="art">🚗</div><img class="photo" src="assets/card-4.jpg" alt="" onerror="this.remove()"><h2>Featured</h2><span class="n">04</span><i class="bar"></i></button>
+    <button class="card big tr" data-open="featured"><div class="art" id="featured-art">🚗</div><span id="featured-label" style="position:absolute;left:16px;bottom:52px;z-index:2;font-size:14px;opacity:.9"></span><img class="photo" src="assets/card-4.jpg" alt="" onerror="this.remove()"><h2>Featured</h2><span class="n">04</span><i class="bar"></i></button>
   </div>
   <div class="col">
     <button class="card big br" data-open="capa"><div class="art">🤖</div><img class="photo" src="assets/card-3.jpg" alt="" onerror="this.remove()"><h2>Capa</h2><span class="n">03</span><i class="bar"></i></button>
@@ -245,4 +245,21 @@ function openPanel(id){
 }
 document.querySelectorAll('[data-open]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();openPanel(el.dataset.open);}));
 document.querySelector('.explore').addEventListener('click',e=>{e.preventDefault();document.getElementById('grid').scrollIntoView({behavior:'smooth'});});
+// Featured card: random slideshow of the geo area's inventory.
+// Placeholder pool until real listings exist; swap this array for API results.
+const inventory=[
+ ["⚙️","Complete engine — placeholder"],["🔌","Alternator — placeholder"],
+ ["💡","Headlight assembly — placeholder"],["🛞","Alloy wheel set — placeholder"],
+ ["🔩","Transmission — placeholder"],["🪑","Leather seats — placeholder"]];
+let fi=Math.floor(Math.random()*inventory.length);
+function cycleFeatured(){
+ const art=document.getElementById('featured-art'),lab=document.getElementById('featured-label');
+ if(!art) return;
+ art.style.transition='opacity .5s';art.style.opacity=0;
+ setTimeout(()=>{fi=(fi+1+Math.floor(Math.random()*(inventory.length-1)))%inventory.length;
+  art.textContent=inventory[fi][0];if(lab)lab.textContent=inventory[fi][1];art.style.opacity=1;},500);
+}
+const fa=document.getElementById('featured-art');
+if(fa){fa.textContent=inventory[fi][0];document.getElementById('featured-label').textContent=inventory[fi][1];
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(cycleFeatured,3500);}
 </script></body></html>
