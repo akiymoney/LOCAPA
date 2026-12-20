@@ -1,81 +1,170 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050a09">
 <title>LOCAPA — Find the part. Close to home.</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;400;500&family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
-/* ALL layout sizes use cqw (1cqw = 1% of .page width) so the layout stays 1:1 with the reference at any screen size.
-   Reference measurements were taken from a 1512px-wide capture. */
+/* ===== LOCAPA design language (after Tread): dark glass, hairline edges, corner brackets, soft glow, instrument-panel details.
+   Layout/architecture is unchanged: every layout size is in cqw (1cqw = 1% of .page width), matching the caxels reference. ===== */
+:root{
+  --color-1:#8FF46E; --color-2:#6EF4D3; --color-3:#D36EF4; --color-4:#F46E90;
+  --bg1:#07100f; --bg2:#030706;
+  --ink:#eafaf6; --mut:#8db5ab;
+  --card:rgba(14,32,30,.62); --pnl:rgba(8,20,19,.9); --tile:rgba(110,244,211,.06);
+  --edge:rgba(110,244,211,.22); --hi:rgba(210,255,244,.1); --sh:rgba(0,0,0,.6); --glow:rgba(110,244,211,.38);
+  --f-head:"Sora","Manrope",system-ui,sans-serif;
+  --f-body:"Manrope","Avenir Next",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --spectrum:linear-gradient(90deg,var(--color-1),var(--color-2),var(--color-3),var(--color-4));
+  color-scheme:dark}
 *{margin:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{background:#050505;color:#fff;font-family:Raleway,system-ui,sans-serif;font-weight:300}
+body{min-height:100vh;color:var(--ink);font-family:var(--f-body);font-weight:500;background:
+  radial-gradient(900px 520px at 12% -8%,rgba(110,244,211,.2),transparent 65%),
+  radial-gradient(800px 480px at 100% 4%,rgba(211,110,244,.14),transparent 60%),
+  radial-gradient(700px 420px at 50% 100%,rgba(143,244,110,.07),transparent 65%),
+  linear-gradient(rgba(110,244,211,.045) 1px,transparent 1px) 0 0/44px 44px,
+  linear-gradient(90deg,rgba(110,244,211,.045) 1px,transparent 1px) 0 0/44px 44px,
+  linear-gradient(165deg,var(--bg1),var(--bg2));background-attachment:fixed}
 a{color:inherit;text-decoration:none}
+button{font:inherit}
+:focus-visible{outline:2px solid var(--color-2);outline-offset:2px}
 
-.page{position:relative;max-width:1100px;margin:0 auto;container-type:inline-size;min-height:137cqw;
-  background:
-   radial-gradient(ellipse 60cqw 14cqw at 55cqw 48cqw,rgba(255,255,255,.35),transparent 70%),
-   repeating-linear-gradient(100deg,rgba(255,255,255,.025) 0 2px,transparent 2px 9px),
-   #070707}
+.page{position:relative;max-width:1100px;margin:0 auto;container-type:inline-size;min-height:137cqw}
 
 /* ---------- HERO ---------- */
 .hero{position:relative;height:66cqw;overflow:hidden}
-.hero::before{ /* studio backdrop placeholder (grey paper sweep) – covered by assets/hero.jpg if present */
+.hero::before{ /* studio backdrop placeholder – covered by assets/hero.jpg when present */
   content:"";position:absolute;inset:0;
-  background:linear-gradient(90deg,#050505 0,#050505 38%,#7d7d80 46%,#b4b4b6 62%,#9b9b9d 92%,#050505 100%);
-  -webkit-mask-image:linear-gradient(#000 0,#000 52%,transparent 80%);mask-image:linear-gradient(#000 0,#000 52%,transparent 80%)}
+  background:
+   radial-gradient(40cqw 22cqw at 72cqw 14cqw,rgba(211,110,244,.22),transparent 70%),
+   radial-gradient(50cqw 18cqw at 56cqw 48cqw,rgba(110,244,211,.4),transparent 70%),
+   linear-gradient(90deg,transparent 0,transparent 38%,#1c2f2c 46%,#58766f 62%,#41605a 92%,transparent 100%);
+  -webkit-mask-image:linear-gradient(#000 0,#000 52%,transparent 82%);mask-image:linear-gradient(#000 0,#000 52%,transparent 82%)}
 .hero .heroimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top}
-.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 70%,#070707)}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 66%,rgba(3,7,6,.92))}
 
-.nav{position:absolute;z-index:3;left:11.2cqw;top:3.6cqw;display:flex;align-items:center;font-size:1.6cqw;font-weight:300}
-.nav a{opacity:.92}
-.nav a.active{color:#e0561f}
-.nav i{display:inline-block;width:1px;height:1.4cqw;background:rgba(255,255,255,.7);margin:0 2.4cqw}
-.logo{position:absolute;z-index:3;right:11.4cqw;top:4.3cqw;font-family:"Cormorant Garamond",Georgia,serif;font-weight:500;font-size:5cqw;letter-spacing:.02em;line-height:1}
+/* nav: one segmented glass readout, like Tread's telemetry pill */
+.nav{position:absolute;z-index:3;left:11.2cqw;top:3cqw;display:flex;align-items:center;padding:.5cqw max(10px,1.8cqw);
+  font-family:var(--f-head);font-size:max(10.5px,1.45cqw);font-weight:400;letter-spacing:.03em;
+  background:var(--card);border:1px solid var(--edge);border-radius:999px;
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);
+  box-shadow:0 10px 28px -14px var(--sh),inset 0 1px 0 var(--hi)}
+.nav a{padding:.8cqw 0;color:var(--mut);transition:color .15s}
+.nav a:hover{color:var(--ink)}
+.nav a.active{color:var(--ink);display:inline-flex;align-items:center;gap:.7em}
+.nav a.active::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--color-1);box-shadow:0 0 8px var(--color-1)}
+.nav i{display:inline-block;width:1px;height:1.3cqw;min-height:10px;background:var(--edge);margin:0 max(7px,1.8cqw)}
 
-h1{position:absolute;z-index:3;left:11.2cqw;top:12.2cqw;max-width:40cqw;font-weight:300;font-size:4.5cqw;line-height:1.17;letter-spacing:-.01em}
+.logo{position:absolute;z-index:3;right:11.4cqw;top:3.6cqw;font-family:var(--f-head);font-weight:500;font-size:max(18px,3.9cqw);letter-spacing:.06em;line-height:1;
+  background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 
-.explore{position:absolute;z-index:3;left:50%;top:54.5cqw;transform:translateX(-50%);
-  border:1px solid rgba(255,255,255,.85);padding:1.1cqw 2.7cqw;font-size:1.7cqw;font-weight:500;letter-spacing:.34em;text-indent:.34em;background:rgba(0,0,0,.25);cursor:pointer;color:#fff;font-family:inherit}
+h1{position:absolute;z-index:3;left:11.2cqw;top:12.2cqw;max-width:42cqw;font-family:var(--f-head);font-weight:300;font-size:max(26px,4.3cqw);line-height:1.16;letter-spacing:-.025em}
+h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(--color-3));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-weight:400}
 
-/* ---------- BENTO GRID ---------- */
+/* EXPLORE: hairline glass box with Tread corner brackets */
+.explore{position:absolute;z-index:3;left:50%;top:54.5cqw;transform:translateX(-50%);color:var(--ink);cursor:pointer;
+  padding:1.2cqw 3cqw;font-family:var(--f-head);font-size:max(11px,1.5cqw);font-weight:500;letter-spacing:.38em;text-indent:.38em;
+  background:rgba(8,20,19,.45);border:1px solid var(--edge);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:0 12px 30px -14px var(--sh),0 0 28px -12px var(--glow),inset 0 1px 0 var(--hi);transition:border-color .2s,box-shadow .2s}
+.explore::before,.explore::after{content:"";position:absolute;width:.9cqw;height:.9cqw;min-width:7px;min-height:7px;border:0 solid var(--color-2);pointer-events:none;transition:all .2s}
+.explore::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px}
+.explore::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px}
+.explore:hover{border-color:var(--color-2);box-shadow:0 12px 30px -14px var(--sh),0 0 0 3px var(--glow),inset 0 1px 0 var(--hi)}
+.explore:hover::before,.explore:hover::after{width:1.6cqw;height:1.6cqw}
+
+/* ---------- BENTO GRID (same architecture) ---------- */
 .grid{position:relative;z-index:2;margin:-.4cqw 0 0 11.2cqw;width:77.5cqw;display:flex;gap:2.3cqw;align-items:flex-start}
 .col{width:48.5%;display:flex;flex-direction:column;gap:2.3cqw}
 .pair{display:flex;gap:4.6%}
 .pair .card{flex:1;aspect-ratio:271/388}
 .card.big{aspect-ratio:568/550}
-.card{position:relative;overflow:hidden;border:0;padding:0;cursor:pointer;font-family:inherit;color:#1b1b1b;
-  background:linear-gradient(180deg,#eceded,#d4d5d7);text-align:left;display:block}
-.card .art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9cqw;opacity:.5;filter:grayscale(1)}
+
+/* each tile is a lit silver-glass slab with its own palette accent (--a) */
+.card{--a:var(--color-2);--r:.9cqw;position:relative;overflow:hidden;border:1px solid rgba(160,230,215,.45);border-radius:var(--r);padding:0;cursor:pointer;text-align:left;display:block;color:#0d1f1c;
+  background:linear-gradient(180deg,#f3f8f7,#d3dfdd);
+  box-shadow:0 18px 40px -18px var(--sh),0 0 0 0 transparent,inset 0 1px 0 #fff;
+  transition:transform .25s ease,box-shadow .25s ease,border-color .25s}
+.grid .col:first-child .pair .card:nth-child(1){--a:var(--color-2)}
+.grid .col:first-child .pair .card:nth-child(2){--a:var(--color-3)}
+.grid .col:first-child>.card.big{--a:var(--color-1)}
+.grid .col:last-child>.card.big{--a:var(--color-4)}
+.grid .col:last-child .pair .card:nth-child(1){--a:var(--color-1)}
+.grid .col:last-child .pair .card:nth-child(2){--a:var(--color-3)}
+.card .art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9cqw;opacity:.32;filter:grayscale(1);
+  background:radial-gradient(60% 50% at 50% 55%,color-mix(in srgb,var(--a) 38%,transparent),transparent 72%)}
 .card .photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.card h2{position:absolute;z-index:2;font-weight:300;font-size:3.4cqw;line-height:1;letter-spacing:.005em;text-transform:uppercase;color:#262626}
-.tl h2{left:6%;top:4.2%} .tr h2{right:2.5%;top:3%} .br h2{right:2.5%;bottom:3.5%}
-.big.tr h2,.big.br h2{font-size:4cqw}
-.card:focus-visible{outline:2px solid #e0561f;outline-offset:2px}
-.card.on{box-shadow:0 0 0 .35cqw #e0561f}
+.card h2{position:absolute;z-index:3;font-family:var(--f-head);font-weight:300;font-size:max(10px,3.1cqw);line-height:1;letter-spacing:.04em;text-transform:uppercase;color:#10211e}
+.tl h2{left:6%;top:4.2%} .tr h2{right:5%;top:3.4%} .br h2{right:4%;bottom:3.8%}
+.big.tr h2,.big.br h2{font-size:max(12px,3.7cqw)}
+/* index chip + live dot, bottom-left of every tile */
+.card .n{position:absolute;z-index:3;left:6%;bottom:4%;display:inline-flex;align-items:center;gap:.6em;font-family:var(--f-head);font-weight:500;font-size:max(8px,1.05cqw);letter-spacing:.14em;color:#3b5a55;
+  padding:.35em .8em;border-radius:999px;background:rgba(255,255,255,.6);border:1px solid rgba(40,90,80,.18);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.card .n::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--a);box-shadow:0 0 6px var(--a)}
+.big.br .n{left:5%}
+/* dock-style indicator bar + palette sweep along the bottom edge */
+.card .bar{position:absolute;z-index:4;left:50%;bottom:0;width:0;height:max(2px,.3cqw);transform:translateX(-50%);border-radius:2px 2px 0 0;background:var(--spectrum);box-shadow:0 0 10px var(--a);transition:width .28s ease}
+/* Tread corner brackets */
+.card::before,.card::after{content:"";position:absolute;z-index:4;width:1.3cqw;height:1.3cqw;min-width:9px;min-height:9px;border:0 solid var(--a);opacity:0;pointer-events:none;transition:opacity .2s,width .2s,height .2s}
+.card::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:var(--r)}
+.card::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:var(--r)}
+.card:hover,.card.on{transform:translateY(-.5cqw);border-color:var(--a);box-shadow:0 26px 50px -20px var(--sh),0 0 34px -10px var(--a),inset 0 1px 0 #fff}
+.card:hover::before,.card:hover::after,.card.on::before,.card.on::after{opacity:1;width:1.9cqw;height:1.9cqw}
+.card:hover .bar,.card.on .bar{width:62%}
+.card:active{transform:translateY(-.15cqw)}
 
-/* ---------- DETAIL PANELS (your existing content, folded into the cards) ---------- */
+/* ---------- DETAIL PANELS (existing homepage content folded into the cards) — Tread glass panels ---------- */
 .panels{position:relative;z-index:2;margin:5cqw 11.2cqw 0;width:77.5cqw}
-.panel{background:#ececed;color:#161616;padding:3.2cqw;margin-bottom:2cqw;scroll-margin-top:2cqw}
-.panel h3{font-weight:300;font-size:max(20px,2.6cqw);text-transform:uppercase;letter-spacing:.02em;margin-bottom:1.2cqw}
-.panel p{font-size:max(14px,1.5cqw);line-height:1.55;color:#444;font-weight:400;max-width:60ch}
-.search{display:flex;margin-top:1.6cqw;max-width:70cqw;border:1px solid #161616}
-.search input{flex:1;min-width:0;border:0;outline:0;background:transparent;padding:1.2cqw 1.6cqw;font:inherit;font-size:max(15px,1.6cqw);color:#111}
-.search button{border:0;background:#161616;color:#fff;padding:0 2.6cqw;font:inherit;font-weight:500;letter-spacing:.2em;font-size:max(12px,1.3cqw);cursor:pointer}
-#search-note{margin-top:1cqw;font-size:max(13px,1.3cqw);color:#666}
-.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:1.4cqw;margin-top:1.6cqw}
-.cat{border:1px solid #c4c5c8;padding:1.6cqw;font-size:max(14px,1.6cqw);font-weight:400}
-.cat span{display:block;font-size:max(24px,3cqw);margin-bottom:.6cqw}
-.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:1.4cqw;margin-top:1.6cqw}
-.pick{position:relative;border:1px solid #c4c5c8;padding:1.6cqw;min-height:14cqw;display:flex;flex-direction:column;justify-content:flex-end}
-.pick .e{position:absolute;top:1.2cqw;right:1.4cqw;font-size:max(26px,3.4cqw);opacity:.55;filter:grayscale(1)}
-.pick b{font-size:max(14px,1.5cqw);font-weight:500}.pick small{color:#666;font-size:max(12px,1.2cqw)}
-.tag{position:absolute;top:1.2cqw;left:1.4cqw;background:#111;color:#fff;font-size:max(9px,.9cqw);letter-spacing:.15em;padding:.3cqw .8cqw}
-.btn{display:inline-block;margin-top:1.6cqw;background:#161616;color:#fff;padding:1.1cqw 2.4cqw;font-size:max(12px,1.3cqw);letter-spacing:.2em;font-weight:500}
-.capa{display:flex;gap:1.6cqw;align-items:flex-start}
-.capa .dot{flex:none;width:max(36px,4cqw);height:max(36px,4cqw);border-radius:50%;background:linear-gradient(135deg,#2554eb,#12b8a0);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-style:italic}
+.panel{--r:max(14px,1.3cqw);position:relative;background:var(--pnl);border:1px solid var(--edge);border-radius:var(--r);padding:max(16px,3cqw);margin-bottom:2cqw;scroll-margin-top:2cqw;color:var(--ink);
+  box-shadow:0 24px 48px -16px var(--sh),0 0 32px -14px var(--glow),inset 0 1px 0 var(--hi);
+  -webkit-backdrop-filter:blur(18px) saturate(1.25);backdrop-filter:blur(18px) saturate(1.25)}
+.panel:not([hidden]){animation:fpin .2s ease-out}
+@keyframes fpin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.panel::before,.panel::after{content:"";position:absolute;width:20px;height:20px;border:0 solid var(--color-2);pointer-events:none}
+.panel::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:var(--r)}
+.panel::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:var(--r)}
+.panel h3{font-family:var(--f-head);font-weight:500;font-size:max(17px,2.2cqw);letter-spacing:.01em;margin-bottom:max(8px,1cqw)}
+.panel p{font-size:max(14px,1.45cqw);line-height:1.6;color:var(--mut);max-width:62ch;font-weight:500}
+.panel p b,.panel p i{color:var(--ink)}
 
-footer{position:relative;z-index:2;margin:4cqw 11.2cqw 0;width:77.5cqw;padding:2.4cqw 0 3cqw;border-top:1px solid #222;color:#8a8a8d;font-size:max(12px,1.3cqw);display:flex;justify-content:space-between;gap:2cqw;flex-wrap:wrap}
-footer .fl{font-family:"Cormorant Garamond",Georgia,serif;font-size:max(18px,2.2cqw);color:#fff}
+.search{display:flex;gap:10px;margin-top:max(14px,1.6cqw);max-width:70cqw;align-items:stretch}
+.search input{flex:1;min-width:0;min-height:48px;border-radius:12px;border:1px solid var(--edge);background:var(--tile);color:var(--ink);padding:10px 16px;font:inherit;font-size:16px;box-shadow:inset 0 1px 4px rgba(0,0,0,.4)}
+.search input::placeholder{color:#5f857b}
+.search input:focus{border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow);outline:0}
+.prim,.search button,.btn{border:1px solid transparent;border-radius:999px;min-height:46px;padding:0 max(18px,2.4cqw);cursor:pointer;
+  font-family:var(--f-head);font-weight:600;font-size:max(12px,1.2cqw);letter-spacing:.16em;color:#04130e;
+  background:linear-gradient(135deg,var(--color-1),var(--color-2));box-shadow:0 8px 20px -8px var(--glow),inset 0 1px 0 rgba(255,255,255,.5);transition:box-shadow .15s,transform .15s}
+.search button:hover,.btn:hover{box-shadow:0 0 0 3px var(--glow),inset 0 1px 0 rgba(255,255,255,.5)}
+.search button:active,.btn:active{transform:translateY(1px)}
+.btn{display:inline-flex;align-items:center;margin-top:max(14px,1.6cqw)}
+#search-note{margin-top:max(10px,1cqw);font-size:max(13px,1.3cqw);color:var(--mut)}
+
+.cats,.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:max(8px,1.4cqw);margin-top:max(14px,1.6cqw)}
+.cat,.pick{position:relative;background:var(--tile);border:1px solid var(--edge);border-radius:14px;box-shadow:inset 0 1px 0 var(--hi);transition:border-color .15s,box-shadow .15s}
+.cat:hover,.pick:hover{border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow),inset 0 1px 0 var(--hi)}
+.cat{padding:max(12px,1.6cqw);font-family:var(--f-head);font-weight:400;font-size:max(13px,1.4cqw)}
+.cat span{display:block;font-size:max(22px,2.8cqw);margin-bottom:.5cqw;filter:saturate(.8)}
+.pick{padding:max(12px,1.6cqw);min-height:max(110px,14cqw);display:flex;flex-direction:column;justify-content:flex-end}
+.pick .e{position:absolute;top:max(8px,1.2cqw);right:max(10px,1.4cqw);font-size:max(24px,3.2cqw);opacity:.6;filter:saturate(.7)}
+.pick b{font-family:var(--f-head);font-weight:500;font-size:max(13px,1.35cqw)}
+.pick small{color:var(--mut);font-size:max(12px,1.15cqw);margin-top:2px}
+/* Tread status pill with live dot, in the palette */
+.tag{position:absolute;top:max(8px,1.2cqw);left:max(10px,1.4cqw);display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border-radius:999px;background:var(--tile);border:1px solid var(--edge);
+  font-family:var(--f-head);font-size:max(8.5px,.85cqw);font-weight:600;letter-spacing:.12em;color:var(--color-3)}
+.tag::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--color-3);box-shadow:0 0 7px var(--color-3)}
+.pick:nth-child(4n+1) .tag{color:var(--color-2)}.pick:nth-child(4n+1) .tag::before{background:var(--color-2);box-shadow:0 0 7px var(--color-2)}
+.pick:nth-child(4n+2) .tag{color:var(--color-1)}.pick:nth-child(4n+2) .tag::before{background:var(--color-1);box-shadow:0 0 7px var(--color-1)}
+.pick:nth-child(4n) .tag{color:var(--color-4)}.pick:nth-child(4n) .tag::before{background:var(--color-4);box-shadow:0 0 7px var(--color-4)}
+
+.capa{display:flex;gap:max(12px,1.6cqw);align-items:flex-start}
+.capa .dot{flex:none;width:max(38px,4.2cqw);height:max(38px,4.2cqw);border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--f-head);font-weight:600;font-style:italic;color:#04130e;
+  background:conic-gradient(from 200deg,var(--color-1),var(--color-2),var(--color-3),var(--color-4),var(--color-1));box-shadow:0 0 22px -4px var(--color-3)}
+
+footer{position:relative;z-index:2;margin:4cqw 11.2cqw 0;width:77.5cqw;padding:2.4cqw 0 3cqw;border-top:1px solid var(--edge);color:var(--mut);font-size:max(12px,1.2cqw);display:flex;justify-content:space-between;align-items:center;gap:2cqw;flex-wrap:wrap}
+footer .fl{font-family:var(--f-head);font-weight:500;font-size:max(16px,2cqw);letter-spacing:.06em;background:var(--spectrum);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+
+@media(prefers-reduced-motion:reduce){.card,.card .bar,.card::before,.card::after,.explore,.explore::before,.explore::after{transition:none}.panel:not([hidden]){animation:none}html{scroll-behavior:auto}.card:hover,.card.on{transform:none}}
 </style></head><body>
 <div class="page" id="top">
 
@@ -85,7 +174,7 @@ footer .fl{font-family:"Cormorant Garamond",Georgia,serif;font-size:max(18px,2.2
     <a class="active" href="#top">home</a><i></i><a href="#parts" data-open="parts">categories</a><i></i><a href="#sell" data-open="sell">sell</a><i></i><a href="#sell" data-open="sell">list</a>
   </nav>
   <a class="logo" href="#top" aria-label="LOCAPA home">locapa</a>
-  <h1>Find the part.<br>Close to home.</h1>
+  <h1>Find the part.<br><span class="grad">Close to home.</span></h1>
   <a class="explore" href="#grid">EXPLORE</a>
 </header>
 
@@ -95,16 +184,16 @@ footer .fl{font-family:"Cormorant Garamond",Georgia,serif;font-size:max(18px,2.2
 <div class="grid" id="grid">
   <div class="col">
     <div class="pair">
-      <button class="card tl" data-open="search"><div class="art">🔍</div><img class="photo" src="assets/card-1.jpg" alt="" onerror="this.remove()"><h2>Search</h2></button>
-      <button class="card tl" data-open="parts"><div class="art">⚙️</div><img class="photo" src="assets/card-2.jpg" alt="" onerror="this.remove()"><h2>Parts</h2></button>
+      <button class="card tl" data-open="search"><div class="art">🔍</div><img class="photo" src="assets/card-1.jpg" alt="" onerror="this.remove()"><h2>Search</h2><span class="n">01</span><i class="bar"></i></button>
+      <button class="card tl" data-open="parts"><div class="art">⚙️</div><img class="photo" src="assets/card-2.jpg" alt="" onerror="this.remove()"><h2>Parts</h2><span class="n">02</span><i class="bar"></i></button>
     </div>
-    <button class="card big tr" data-open="featured"><div class="art">🚗</div><img class="photo" src="assets/card-4.jpg" alt="" onerror="this.remove()"><h2>Featured</h2></button>
+    <button class="card big tr" data-open="featured"><div class="art">🚗</div><img class="photo" src="assets/card-4.jpg" alt="" onerror="this.remove()"><h2>Featured</h2><span class="n">04</span><i class="bar"></i></button>
   </div>
   <div class="col">
-    <button class="card big br" data-open="capa"><div class="art">🤖</div><img class="photo" src="assets/card-3.jpg" alt="" onerror="this.remove()"><h2>Capa</h2></button>
+    <button class="card big br" data-open="capa"><div class="art">🤖</div><img class="photo" src="assets/card-3.jpg" alt="" onerror="this.remove()"><h2>Capa</h2><span class="n">03</span><i class="bar"></i></button>
     <div class="pair">
-      <button class="card tr" data-open="sell"><div class="art">🏷️</div><img class="photo" src="assets/card-5.jpg" alt="" onerror="this.remove()"><h2>Sell</h2></button>
-      <button class="card tl" data-open="local"><div class="art">📍</div><img class="photo" src="assets/card-6.jpg" alt="" onerror="this.remove()"><h2>Local</h2></button>
+      <button class="card tr" data-open="sell"><div class="art">🏷️</div><img class="photo" src="assets/card-5.jpg" alt="" onerror="this.remove()"><h2>Sell</h2><span class="n">05</span><i class="bar"></i></button>
+      <button class="card tl" data-open="local"><div class="art">📍</div><img class="photo" src="assets/card-6.jpg" alt="" onerror="this.remove()"><h2>Local</h2><span class="n">06</span><i class="bar"></i></button>
     </div>
   </div>
 </div>
