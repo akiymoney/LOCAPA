@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LOCAPA — Shop local, discover more</title>
+<style>
+*{margin:0;box-sizing:border-box;font-family:Inter,system-ui,sans-serif}
+body{background:#0b0e14;color:#fff}
+.hero{min-height:100svh;position:relative;display:flex;flex-direction:column;
+background:radial-gradient(60% 50% at 20% 20%,rgba(37,84,235,.55),transparent 60%),
+radial-gradient(50% 45% at 85% 30%,rgba(245,130,32,.45),transparent 60%),
+radial-gradient(55% 50% at 60% 90%,rgba(18,184,160,.4),transparent 60%),#0b0e14}
+nav{display:flex;align-items:center;gap:28px;padding:22px 5vw}
+.logo{font-weight:800;font-size:30px;letter-spacing:.5px}
+.logo .b{color:#2f6bff}.logo .o{color:#f58220}.logo .t{color:#12b8a0}
+nav a{color:#dbe2f0;text-decoration:none;font-size:15px}
+nav .sp{flex:1}.btn{background:#fff;color:#0b0e14;padding:10px 18px;border-radius:999px;font-weight:600}
+.hero-main{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 5vw;max-width:900px}
+h1{font-size:clamp(42px,7vw,84px);line-height:1.02;font-weight:800}
+h1 .b{color:#2f6bff}h1 .o{color:#f58220}h1 .t{color:#12b8a0}
+.sub{margin:22px 0 30px;font-size:19px;color:#c7d0e2;max-width:560px;line-height:1.5}
+.search{display:flex;background:#fff;border-radius:999px;padding:6px;max-width:560px}
+.search input{flex:1;border:0;outline:0;padding:12px 18px;font-size:16px;border-radius:999px;color:#111}
+.search button{border:0;background:#f58220;color:#fff;font-weight:700;padding:12px 24px;border-radius:999px;cursor:pointer}
+.explore{align-self:center;margin:36px 0;border:1px solid #ffffff55;padding:10px 34px;letter-spacing:4px;font-size:13px;color:#fff;text-decoration:none}
+section{padding:70px 5vw}
+h2{font-size:34px;margin-bottom:8px}.lede{color:#9fb0c9;margin-bottom:34px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:#131926;border-radius:18px;overflow:hidden}
+.card .art{height:210px;display:flex;align-items:flex-end;padding:18px;font-size:44px}
+.card .body{padding:18px}.card h3{font-size:19px;margin-bottom:6px}
+.card p{color:#9fb0c9;font-size:14px;line-height:1.5}
+.price{margin-top:14px;display:flex;justify-content:space-between;align-items:center}
+.price b{font-size:19px}.shop{color:#12b8a0;text-decoration:none;font-weight:600;font-size:14px}
+footer{padding:40px 5vw;color:#7c8dab;border-top:1px solid #1e293b;display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px}
+@media(max-width:820px){.grid{grid-template-columns:1fr 1fr}nav a:not(.btn){display:none}}
+@media(max-width:540px){.grid{grid-template-columns:1fr}}
+</style></head><body>
+<header class="hero">
+<nav><div class="logo"><span class="b">LO</span><span class="o">CA</span><span class="t">PA</span></div>
+<a href="#featured">Featured</a><a href="#shops">Local shops</a><a href="#how">How it works</a><div class="sp"></div>
+<a class="btn" href="#featured">Start shopping</a></nav>
+<div class="hero-main">
+<h1>Great finds,<br><span class="b">right</span> <span class="o">around</span> <span class="t">you.</span></h1>
+<p class="sub">LOCAPA surfaces highlighted products from shops near you — discover what's in store around the corner before you head out.</p>
+<form class="search" onsubmit="return false"><input placeholder="Search products near you…" aria-label="Search products"><button>Search</button></form>
+</div>
+<a class="explore" href="#featured">EXPLORE</a>
+</header>
+<section id="featured"><h2>Highlighted near you</h2><p class="lede">Six picks from shops around you, refreshed as local shelves change.</p>
+<div class="grid" id="grid"></div></section>
+<section id="how"><h2>How LOCAPA works</h2><p class="lede">Local shops list highlighted products. You browse what's nearby, then buy in store or reserve for pickup. No warehouse, no waiting on shipping — your neighborhood is the catalog.</p></section>
+<footer><span class="logo" style="font-size:22px"><span class="b">LO</span><span class="o">CA</span><span class="t">PA</span></span><span>Shop local. Discover more.</span></footer>
+<script>
+const picks=[
+["Hand-thrown stoneware mug","Kiln & Co. Pottery · 0.4 mi","$28","🏺","linear-gradient(135deg,#2554eb,#12b8a0)"],
+["Small-batch hot sauce","Marisol's Market · 0.6 mi","$12","🌶️","linear-gradient(135deg,#f58220,#e63946)"],
+["Waxed canvas tote","North Loop Supply · 0.8 mi","$54","👜","linear-gradient(135deg,#12b8a0,#2554eb)"],
+["Fresh sourdough loaf","Crumb Culture Bakery · 1.1 mi","$9","🍞","linear-gradient(135deg,#f5a623,#f58220)"],
+["Refurbished film camera","Analog Alley · 1.3 mi","$189","📷","linear-gradient(135deg,#334155,#2554eb)"],
+["Local honey, wildflower","Hive & Harvest · 1.6 mi","$16","🍯","linear-gradient(135deg,#f58220,#12b8a0)"]];
+document.getElementById('grid').innerHTML=picks.map(p=>`
+<article class="card"><div class="art" style="background:${p[4]}">${p[3]}</div>
+<div class="body"><h3>${p[0]}</h3><p>${p[1]}</p>
+<div class="price"><b>${p[2]}</b><a class="shop" href="#">View in shop →</a></div></div></article>`).join('');
+</script></body></html>
