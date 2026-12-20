@@ -54,9 +54,9 @@ footer{padding:40px 5vw;color:#7c8dab;border-top:1px solid #1e293b;display:flex;
 </div>
 <a class="explore" href="#categories">EXPLORE</a>
 </header>
-<section id="categories"><h2>Browse by category</h2><p class="lede">Used parts, organized the way you think about your vehicle.</p>
+<section id="categories" hidden><h2>Browse by category</h2><p class="lede">Used parts, organized the way you think about your vehicle.</p>
 <div class="cats" id="cats"></div></section>
-<section id="featured"><h2>Highlighted near you</h2><p class="lede">Design placeholders — real local listings will appear here as sellers in your county join. Nothing below is live inventory yet.</p>
+<section id="featured" hidden><h2>Highlighted near you</h2><p class="lede">Design placeholders — real local listings will appear here as sellers in your county join. Nothing below is live inventory yet.</p>
 <div class="grid" id="grid"></div></section>
 <section id="sell"><div class="seller"><h2>Have parts to sell? List locally.</h2><a href="#sell">Become a seller</a></div></section>
 <footer><span class="logo" style="font-size:22px"><span><span class="b">LO</span><span class="o">CA</span><span class="t">PA</span></span></span><span>Used auto parts, county by county.</span></footer>
@@ -80,4 +80,8 @@ document.getElementById('search').addEventListener('submit',e=>{
   `Search isn't live yet — when listings open in your county, "${q}" is exactly what Capa will hunt for.`:
   "Tell us the vehicle and part — search opens with local listings.";
 });
+function show(id){['categories','featured'].forEach(x=>document.getElementById(x).hidden=x!==id);
+ const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:'smooth'});}
+document.querySelectorAll('a[href="#categories"],a[href="#featured"]').forEach(a=>
+ a.addEventListener('click',e=>{e.preventDefault();show(a.getAttribute('href').slice(1));}));
 </script></body></html>
