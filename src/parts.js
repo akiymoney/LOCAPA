@@ -21,15 +21,19 @@ export const TABLES = [
   "CREATE INDEX IF NOT EXISTS part_photos_seller ON part_photos (seller, made)",
 ];
 
-const ready = new Map();
+const ready = new Map(); // hashed database address -> true once the tables are made; never a promise
 async function tables(ctx) {
   const sql = await open(ctx);
   const key = await dbKey(ctx);
-  if (!ready.has(key)) {
-    const making = sql.transaction(TABLES.map((q) => sql.query(q)));
-    ready.set(key, making.catch((e) => { ready.delete(key); throw e; }));
+  if (!ready.get(key)) {
+    // As in accounts.js: each request makes the tables itself until one has succeeded, under a lock
+    // so two first requests cannot make them at the same moment.
+    await sql.transaction([
+      sql.query("SELECT pg_advisory_xact_lock(20270102)"),
+      ...TABLES.map((q) => sql.query(q)),
+    ]);
+    ready.set(key, true);
   }
-  await ready.get(key);
   return sql;
 }
 
@@ -219,4 +223,75 @@ export async function photo(ctx, pid, size, sellerId) {
     WHERE ph.id = ${pid}`)[0];
   if (!row || (row.state !== "live" && row.seller !== sellerId)) throw new No(404, "That photo is gone");
   return row.state === "live";
+}
+
+// ---- finding a part: open to everybody, live parts only, no login and no cookie read
+const SKIP = new Set(["a", "an", "the", "for", "in", "of", "and", "near", "me", "part", "parts", "used", "county", "tx", "texas"]);
+function readQ(q) {
+  // "2016 F-150 alternator, Harris County" -> the year 2016 and the words f150, alternator, harris.
+  const years = [], words = [];
+  const last = new Date().getFullYear() + 2; // the year after next
+  const clean = String(q ?? "").slice(0, 89).toLowerCase().replace(/[^a-z0-9 ]/g, "");
+  for (let w of clean.split(" ")) {
+    if (!w || SKIP.has(w)) continue;
+    if (/^\d{4}$/.test(w) && 1900 <= Number(w) && Number(w) <= last) { years.push(Number(w)); continue; }
+    if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1); // headlights finds Headlight
+    words.push(w);
+  }
+  return [years, words];
+}
+const filter = (v) => String(v ?? "").slice(0, 55);
+const yearOf = (v) => {
+  const s = String(v ?? "");
+  return /^\d{4}$/.test(s) && 1900 <= Number(s) && Number(s) <= new Date().getFullYear() + 2 ? Number(s) : null;
+};
+
+export async function search(ctx, u) {
+  // Newest first, 21 a page; a 22nd row only says there is another page.
+  const sql = await tables(ctx);
+  const [years, words] = readQ(u.get("q"));
+  const year = yearOf(u.get("year"));
+  if (year !== null) years.push(year);
+  const pageText = String(u.get("page") ?? "");
+  const page = /^\d+$/.test(pageText) && 1 <= Number(pageText) && Number(pageText) <= 89 ? Number(pageText) : 1;
+  const rows = await sql.query(
+    `SELECT p.id, p.title, p.make, p.model, p.from_year, p.to_year, p.price, p.county,
+       (SELECT x.id FROM part_photos x WHERE x.part = p.id ORDER BY x.pos LIMIT 1) AS photo
+     FROM parts p
+     WHERE p.state = 'live'
+       AND ($1 = '' OR lower(p.make) = lower($1)) AND ($2 = '' OR lower(p.model) = lower($2))
+       AND ($3 = '' OR p.category = $3) AND ($4 = '' OR p.county = $4)
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($5::jsonb) y
+         WHERE y::int NOT BETWEEN p.from_year AND p.to_year)
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($6::jsonb) w
+         WHERE strpos(regexp_replace(lower(concat_ws(' ', p.title, p.category, p.make, p.model, p.county)),
+           '[^a-z0-9 ]', '', 'g'), w) = 0)
+     ORDER BY p.made DESC, p.id DESC LIMIT 22 OFFSET $7`,
+    [filter(u.get("make")), filter(u.get("model")), filter(u.get("category")), filter(u.get("county")),
+     JSON.stringify(years), JSON.stringify(words), (page - 1) * 21]);
+  return {
+    parts: rows.slice(0, 21).map((r) => ({
+      id: r.id, title: r.title, make: r.make, model: r.model,
+      from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
+      photo: r.photo ? `/photo/${r.photo}/small` : null,
+    })),
+    more: rows.length > 21,
+  };
+}
+
+export async function detail(ctx, id) {
+  // One live part, with who sells it and the number buyers call. Never the seller's email or id.
+  const sql = await tables(ctx);
+  const pid = String(id ?? "").slice(0, 55);
+  const row = pid ? (await sql`SELECT p.id, p.title, p.category, p.make, p.model, p.from_year, p.to_year,
+      p.price, p.county, p.note, s.name AS seller, s.phone
+    FROM parts p JOIN sellers s ON s.id = p.seller WHERE p.id = ${pid} AND p.state = 'live'`)[0] : null;
+  if (!row) throw new No(404, "That part is gone");
+  const pics = await sql`SELECT id FROM part_photos WHERE part = ${pid} ORDER BY pos`;
+  return {
+    id: row.id, title: row.title, category: row.category, make: row.make, model: row.model,
+    from: Number(row.from_year), to: Number(row.to_year), price: Number(row.price), county: row.county,
+    note: row.note, seller: row.seller, phone: shownPhone(row.phone),
+    photos: pics.map((p) => `/photo/${p.id}/big`),
+  };
 }
