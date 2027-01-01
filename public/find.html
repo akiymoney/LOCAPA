@@ -6,7 +6,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/look.css">
 <style>
-main{max-width:987px}
+main{max-width:987px}.pills{display:grid;gap:8px}
 .go{display:flex;gap:8px;margin-top:21px}.go input{flex:1;margin:0}.go .btn{width:auto;margin:0}
 details{margin-top:8px}summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--color-2);font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}
 .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:8px}.filters>*{margin:0}
@@ -14,7 +14,7 @@ details{margin-top:8px}summary{display:inline-flex;align-items:center;min-height
 </style></head><body>
 <div class="bar-top">
   <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
-  <a class="nav" href="/sell">sell</a>
+  <div class="pills"><a class="nav" href="/">back</a><a class="nav" href="/sell">sell</a></div>
 </div>
 <main><h1>Find the part.<br><span class="grad">Close to home.</span></h1>
   <form class="go" id="form"><input id="q" type="search" enterkeyhint="search" maxlength="89" placeholder="2016 F-150 alternator" aria-label="Search parts"><button class="btn">Search</button></form>
