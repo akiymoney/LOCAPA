@@ -405,7 +405,13 @@ let theirs;
   eq(Number((await sql("SELECT count(*) AS n FROM seller_links WHERE kind = 'in'"))[0].n), Number(before), "no link for nobody");
   const asked = await req(one.base, "/api/sell/link", { body: { email: "one@shop.example" } });
   eq([asked.status, asked.json], [200, {}]);
-  eq(Number((await sql("SELECT count(*) AS n FROM seller_links WHERE kind = 'in'"))[0].n), Number(before) + 1, "link made");
+  // the lookup and the link happen after the answer, in waitUntil, so they land a moment later
+  let links = Number(before);
+  for (let i = 0; i < 50 && links !== Number(before) + 1; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    links = Number((await sql("SELECT count(*) AS n FROM seller_links WHERE kind = 'in'"))[0].n);
+  }
+  eq(links, Number(before) + 1, "link made, and none for nobody");
   // the letter itself, with the sending caught
   const sent = [];
   const realFetch = globalThis.fetch;
@@ -503,11 +509,84 @@ let theirs;
   eq((await req(one.base, theirs.photos[0].small)).status, 404, "deleted account photo gone");
 }
 
+
+// ---- finding a part: live only, open to everybody
+{
+  const altPhoto = await uploadId(one.base, seller1.cookie);
+  const alt = (await req(one.base, "/api/sell/part", { body: partBody([altPhoto]), cookie: seller1.cookie })).json.parts[0];
+  const headPhoto = await uploadId(one.base, seller1.cookie);
+  const head = (await req(one.base, "/api/sell/part", {
+    body: partBody([headPhoto], { title: "Headlight", category: "Lights", make: "Porsche", model: "Boxster", from: 2010, to: 2015, county: "Galveston" }),
+    cookie: seller1.cookie })).json.parts[0];
+  const mirrorPhoto = await uploadId(one.base, seller1.cookie);
+  const mirror = (await req(one.base, "/api/sell/part", {
+    body: partBody([mirrorPhoto], { title: "Mirror", category: "Body panels" }), cookie: seller1.cookie })).json.parts[0];
+  await sql("UPDATE parts SET state = 'live' WHERE id IN ($1, $2)", [alt.id, head.id]);
+  await sql("UPDATE parts SET state = 'no' WHERE id = $1", [mirror.id]);
+  const find = async (q) => req(one.base, "/api/parts?" + new URLSearchParams(q));
+  const ids = (r) => r.json.parts.map((p) => p.id);
+  let r = await find({ q: "2016 F-150 alternator, Harris County" });
+  eq([r.status, ids(r), r.json.more], [200, [alt.id], false], "search reads year, dash and county");
+  eq(r.headers.get("cache-control"), "public, max-age=55", "search may be kept briefly");
+  ok(!r.text.includes("one@shop.example"), "no email in search");
+  eq(r.json.parts[0].photo, `/photo/${altPhoto}/small`, "cover is the small photo");
+  eq(ids(await find({ q: "f150 alternator" })), [alt.id]);
+  eq(ids(await find({ q: "2021 f150 alternator" })), [], "a year it does not fit finds nothing");
+  eq(ids(await find({ q: "headlights boxster" })), [head.id], "headlights finds Headlight");
+  for (const q of ["%", "_", "'", "\\", "%_'\\ alternator"]) {
+    eq((await find({ q })).status, 200, "odd characters do no harm: " + q);
+  }
+  eq(ids(await find({ q: "%_'\\ alternator" })), [alt.id]);
+  eq(ids(await find({ make: "ford", model: "F-150", year: "2016", category: "Electrical", county: "Harris" })), [alt.id], "filters");
+  eq(ids(await find({ make: "Ford", year: "2021" })), [], "year filter");
+  eq(ids(await find({ year: "soon", page: "0" })).sort(), [alt.id, head.id].sort(), "unreadable year and page are not given");
+  // waiting, turned down and sold are in neither call, and their photos stay closed
+  const meNow = (await req(one.base, "/api/sell/me", { cookie: seller1.cookie })).json;
+  const wheel = meNow.parts.find((p) => p.title === "Wheel");
+  const soldPart = meNow.parts.find((p) => p.state === "sold");
+  eq([wheel.state, soldPart.state], ["waiting", "sold"]);
+  for (const p of [wheel, mirror, soldPart]) {
+    eq((await req(one.base, "/api/part?id=" + p.id)).status, 404, "not live: no part page");
+    eq((await req(one.base, p.photos[0].small)).status, 404, "not live: photo closed");
+  }
+  eq(ids(await find({ q: "wheel" })), []);
+  eq(ids(await find({ q: "mirror" })), []);
+  // one live part in full
+  r = await req(one.base, "/api/part?id=" + alt.id);
+  eq(r.status, 200, "part page call");
+  eq(r.headers.get("cache-control"), "public, max-age=55");
+  eq(Object.keys(r.json).sort(),
+     ["category", "county", "from", "id", "make", "model", "note", "phone", "photos", "price", "seller", "title", "to"],
+     "part page fields, no email and no seller id");
+  eq([r.json.seller, r.json.phone, r.json.photos], ["One Shop", "(713) 555-0100", [`/photo/${altPhoto}/big`]]);
+  ok(!r.text.includes("one@shop.example"), "no email on the part page");
+  eq((await req(one.base, "/api/part")).status, 404, "no id, no part");
+  eq((await req(one.base, "/api/part?id=nope")).status, 404);
+  // the pages themselves
+  for (const path of ["/find", "/part", "/cars.js", "/look.css", "/lcp.svg"]) {
+    eq((await req(one.base, path)).status, 200, path + " is served");
+  }
+  // 22 live parts: 21 and more, then 1 and no more
+  const sellerRow = (await sql("SELECT id FROM sellers WHERE email = 'one@shop.example'"))[0];
+  for (let i = 1; i <= 20; i++) {
+    await sql(`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, state)
+               VALUES ($1, $2, 'Bulk part', 'Engines', 'Ford', 'F-150', 2015, 2020, 10, 'Harris', 'live')`,
+              ["bulk" + String(i).padStart(2, "0"), sellerRow.id]);
+  }
+  r = await find({});
+  eq([r.json.parts.length, r.json.more], [21, true], "first page of 22");
+  r = await find({ page: "2" });
+  eq([r.json.parts.length, r.json.more], [1, false], "second page of 22");
+  await sql("DELETE FROM parts WHERE id LIKE 'bulk%'");
+}
+
 // without the secret, or without email, said plainly; the pages still work
 {
   const bare = await copy({ DATABASE_URL: proxy.url });
   eq((await req(bare.base, "/")).status, 200, "homepage without settings");
   eq((await req(bare.base, "/health")).json, { ok: true });
+  eq((await req(bare.base, "/api/parts")).status, 200, "finding parts needs no secret");
+  eq((await req(bare.base, "/api/part?id=nope")).status, 404, "and neither does one part");
   const me = await req(bare.base, "/api/sell/me");
   eq([me.status, me.json.detail], [503, "Selling is not set up yet"], "no secret: selling is off");
   const noMail = await copy({ DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret" });
@@ -570,6 +649,33 @@ let theirs;
   eq(store.size, 2);
   eq((await call("/api/sell/delete", { body: {}, cookie })).status, 200);
   eq(store.size, 0, "delete an account: nothing left in the bucket");
+}
+
+
+// two first requests at the same moment on an empty database, and no database at all.
+// Called in this process against a second, empty Postgres; the proxy answers one at a time,
+// so this proves both work and the lock is taken, not that Postgres itself was raced.
+{
+  const db2 = new PGlite();
+  const proxy2 = await startProxy(db2);
+  try {
+    const env2 = { DATABASE_URL: proxy2.url, PHOTOS: { async get() { return null; }, async delete() {} } };
+    const call2 = (path) => worker.fetch(new Request("http://localhost" + path), env2, { waitUntil() {} });
+    const [a, b] = await Promise.all([call2("/api/parts"), call2("/api/parts?q=alternator")]);
+    eq([a.status, b.status], [200, 200], "two first requests on an empty database");
+    eq((await a.json()).parts, [], "nothing live yet");
+    const none = (path) => worker.fetch(new Request("http://localhost" + path), {}, { waitUntil() {} });
+    eq((await none("/api/parts")).status, 503, "no database: search answers 503");
+    eq((await none("/api/part?id=x")).status, 503, "no database: part answers 503");
+  } finally {
+    await proxy2.close();
+    await db2.close();
+  }
+  // the bucket deletes at most 1000 keys in one call
+  const calls = [];
+  await A.forgetPhotos({ photos: { async delete(keys) { calls.push(keys.length); } } },
+                       Array.from({ length: 501 }, (_, i) => "p" + i));
+  eq(calls, [1000, 2], "photo keys go in groups of 1000");
 }
 
 // the files it ships as

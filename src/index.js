@@ -1,5 +1,6 @@
-// LOCAPA Worker: the sellers' own page behind their phone's lock. Cloudflare itself serves / and /sell
-// from public/; this Worker gets everything else: /api/sell/*, /photo/*, /health, and 404 for the rest.
+// LOCAPA Worker: the sellers' own page behind their phone's lock, and the buyers' open search.
+// Cloudflare itself serves /, /sell, /find and /part from public/; this Worker gets everything else:
+// /api/sell/*, /api/parts, /api/part, /photo/*, /health, and 404 for the rest.
 //
 // Settings, only ever in the Worker's secrets: DATABASE_URL (LOCAPA's own database), LOCAPA_SECRET (signs
 // the login cookie), and optionally EMAIL_KEY and EMAIL_ACCOUNT for sign-in links. The address comes from
@@ -161,12 +162,20 @@ async function photo(request, c, pid, size) {
   });
 }
 
+async function openParts(request, c, work) {
+  // The buyers' calls: no login, no cookie read, and no secret needed. Without a database, 503.
+  if (!c.env.DATABASE_URL) throw new No(503, "Our side did not answer. Try again");
+  return json(await work(new URL(request.url).searchParams), 200, { "Cache-Control": "public, max-age=55" });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const c = context(request, env, ctx);
     const path = new URL(request.url).pathname;
     try {
       if (path === "/health" && request.method === "GET") return json({ ok: true });
+      if (path === "/api/parts" && request.method === "GET") return await openParts(request, c, (u) => parts.search(c, u));
+      if (path === "/api/part" && request.method === "GET") return await openParts(request, c, (u) => parts.detail(c, u.get("id")));
       const route = ROUTES[`${request.method} ${path}`];
       if (route) return await route(request, c);
       const m = /^\/photo\/([^/]+)\/([^/]+)$/.exec(path);
