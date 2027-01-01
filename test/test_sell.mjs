@@ -341,6 +341,8 @@ await new Promise((r) => setTimeout(r, 20));
   // boundaries, checked directly
   const [edge] = P.checked(partBody(["x"], { title: "x".repeat(55), make: "x".repeat(34), note: "x".repeat(233), price: 99999, from: 1900, to: year + 2 }));
   eq(edge.price, 99999);
+  eq([true, false, undefined, "yes"].map((uber) => P.checked(partBody(["x"], { uber }))[0].uber),
+     [true, false, false, false], "uber is true only when it is exactly true");
   for (const cat of P.CATS) P.checked(partBody(["x"], { category: cat }));
   for (const county of P.COUNTIES) P.checked(partBody(["x"], { county }));
   eq([P.CATS.length, P.COUNTIES.length], [9, 8]);
@@ -516,7 +518,7 @@ let theirs;
   const alt = (await req(one.base, "/api/sell/part", { body: partBody([altPhoto]), cookie: seller1.cookie })).json.parts[0];
   const headPhoto = await uploadId(one.base, seller1.cookie);
   const head = (await req(one.base, "/api/sell/part", {
-    body: partBody([headPhoto], { title: "Headlight", category: "Lights", make: "Porsche", model: "Boxster", from: 2010, to: 2015, county: "Galveston" }),
+    body: partBody([headPhoto], { title: "Headlight", category: "Lights", make: "Porsche", model: "Boxster", from: 2010, to: 2015, county: "Galveston", uber: true }),
     cookie: seller1.cookie })).json.parts[0];
   const mirrorPhoto = await uploadId(one.base, seller1.cookie);
   const mirror = (await req(one.base, "/api/sell/part", {
@@ -539,6 +541,13 @@ let theirs;
   eq(ids(await find({ q: "%_'\\ alternator" })), [alt.id]);
   eq(ids(await find({ make: "ford", model: "F-150", year: "2016", category: "Electrical", county: "Harris" })), [alt.id], "filters");
   eq(ids(await find({ make: "Ford", year: "2021" })), [], "year filter");
+  eq([alt.uber, head.uber], [false, true], "uber in the seller's own parts");
+  eq(ids(await find({ uber: "1" })), [head.id], "uber=1 shows only parts that can go by Uber");
+  eq((await find({ uber: "1" })).json.parts[0].uber, true, "uber in search");
+  eq(ids(await find({ uber: "1", make: "Porsche", county: "Galveston" })), [head.id],
+     "uber filter with make and county");
+  eq(ids(await find({ uber: "1", make: "Ford", county: "Harris" })), [], "uber filter can empty the list");
+  eq(ids(await find({ uber: "yes" })).sort(), [alt.id, head.id].sort(), "any other uber value is ignored");
   eq(ids(await find({ year: "soon", page: "0" })).sort(), [alt.id, head.id].sort(), "unreadable year and page are not given");
   // waiting, turned down and sold are in neither call, and their photos stay closed
   const meNow = (await req(one.base, "/api/sell/me", { cookie: seller1.cookie })).json;
@@ -556,9 +565,11 @@ let theirs;
   eq(r.status, 200, "part page call");
   eq(r.headers.get("cache-control"), "public, max-age=55");
   eq(Object.keys(r.json).sort(),
-     ["category", "county", "from", "id", "make", "model", "note", "phone", "photos", "price", "seller", "title", "to"],
+     ["category", "county", "from", "id", "make", "model", "note", "phone", "photos", "price", "seller", "title", "to", "uber"],
      "part page fields, no email and no seller id");
   eq([r.json.seller, r.json.phone, r.json.photos], ["One Shop", "(713) 555-0100", [`/photo/${altPhoto}/big`]]);
+  eq([r.json.uber, (await req(one.base, "/api/part?id=" + head.id)).json.uber], [false, true],
+     "uber on the part page");
   ok(!r.text.includes("one@shop.example"), "no email on the part page");
   eq((await req(one.base, "/api/part")).status, 404, "no id, no part");
   eq((await req(one.base, "/api/part?id=nope")).status, 404);
@@ -578,6 +589,26 @@ let theirs;
   r = await find({ page: "2" });
   eq([r.json.parts.length, r.json.more], [1, false], "second page of 22");
   await sql("DELETE FROM parts WHERE id LIKE 'bulk%'");
+}
+
+// ---- can go by Uber: a change turns it on and off, and waits again like any change
+{
+  const ph = await uploadId(one.base, seller1.cookie);
+  let part = (await req(one.base, "/api/sell/part",
+    { body: partBody([ph], { title: "Uberwidget", uber: true }), cookie: seller1.cookie })).json.parts[0];
+  eq([part.uber, part.state], [true, "waiting"], "saved with uber true");
+  await sql("UPDATE parts SET state = 'live' WHERE id = $1", [part.id]);
+  part = (await req(one.base, "/api/sell/part",
+    { body: partBody([ph], { id: part.id, title: "Uberwidget", uber: false }), cookie: seller1.cookie })).json.parts[0];
+  eq([part.uber, part.state], [false, "waiting"], "a change turns uber off and waits again");
+  await sql("UPDATE parts SET state = 'live' WHERE id = $1", [part.id]);
+  part = (await req(one.base, "/api/sell/part",
+    { body: partBody([ph], { id: part.id, title: "Uberwidget", uber: true }), cookie: seller1.cookie })).json.parts[0];
+  eq([part.uber, part.state], [true, "waiting"], "a change turns uber on and waits again");
+  part = (await req(one.base, "/api/sell/part",
+    { body: partBody([ph], { id: part.id, title: "Uberwidget", uber: "yes" }), cookie: seller1.cookie })).json.parts[0];
+  eq(part.uber, false, "uber \"yes\" is not true on a change");
+  eq((await req(one.base, "/api/sell/part/delete", { body: { id: part.id }, cookie: seller1.cookie })).status, 200);
 }
 
 // ---- the studio doors, and the owner's desk
@@ -606,13 +637,13 @@ let theirs;
     eq((await req(one.base, path, { body })).status, 401, "desk without a login: " + path);
     eq((await req(one.base, path, { body, cookie: deskSeller.cookie })).status, 404, "desk for a seller: " + path);
   }
-  const mkPart = async (title) => {
+  const mkPart = async (title, extra = {}) => {
     const ph = await uploadId(one.base, deskSeller.cookie);
-    const r = await req(one.base, "/api/sell/part", { body: partBody([ph], { title }), cookie: deskSeller.cookie });
+    const r = await req(one.base, "/api/sell/part", { body: partBody([ph], { title, ...extra }), cookie: deskSeller.cookie });
     eq(r.status, 200, "desk part made");
     return r.json.parts.find((p) => p.title === title);
   };
-  const a = await mkPart("Deskalpha"), b = await mkPart("Deskbravo");
+  const a = await mkPart("Deskalpha", { uber: true }), b = await mkPart("Deskbravo");
   await sql("UPDATE parts SET sent = now() - interval '2 hours', said = 'old reason' WHERE id = $1", [a.id]);
   await sql("UPDATE parts SET sent = now() - interval '1 hour' WHERE id = $1", [b.id]);
   await sql("UPDATE parts SET sent = now() - interval '5 hours' WHERE state = 'live' AND title = 'Alternator'");
@@ -631,6 +662,7 @@ let theirs;
   eq(desk.json.live.map((p) => p.title), ["Headlight", "Alternator"], "live, newest first");
   const da = desk.json.waiting[0];
   eq([da.turn, da.seller, da.phone, da.email], [1, "Desk Shop", "(713) 555-0112", "desk@shop.example"]);
+  eq([da.uber, desk.json.waiting[1].uber], [true, false], "uber on the desk");
   eq(da.photos, [{ id: a.photos[0].id, big: a.photos[0].big }], "desk photos are the big ones");
   ok(!Number.isNaN(Date.parse(da.sent)), "desk sent is a time: "+JSON.stringify(da.sent));
   // the owner may open every photo on a part, and no loose photo of somebody else's
@@ -878,8 +910,9 @@ let theirs;
     // the new columns landed on the old database, and the seller and the part are still there
     const oldSeller = (await db2.query("SELECT name, owner FROM sellers WHERE email = 'old@shop.example'")).rows[0];
     eq([oldSeller.name, oldSeller.owner], ["Old Shop", false], "old seller kept, not owner");
-    const oldPart = (await db2.query("SELECT title, turn, sent FROM parts WHERE id = 'oldpart'")).rows[0];
-    eq([oldPart.title, oldPart.turn, oldPart.sent !== null], ["Old part", 1, true], "old part kept, turn and sent added");
+    const oldPart = (await db2.query("SELECT title, turn, sent, uber FROM parts WHERE id = 'oldpart'")).rows[0];
+    eq([oldPart.title, oldPart.turn, oldPart.sent !== null, oldPart.uber], ["Old part", 1, true, false],
+       "old part kept, turn, sent and uber added");
     const oldMe = await worker.fetch(new Request("http://localhost/api/sell/me", {
       headers: { Cookie: `${A.COOKIE}=${await A.note("test-secret", { id: "a".repeat(32), round: 1 })}` },
     }), { ...env2, LOCAPA_SECRET: "test-secret" }, { waitUntil() {} });
@@ -925,6 +958,7 @@ let theirs;
   await mk("otherwait", otherId, "Otherwaiting", "waiting", 2);
   await mk("ownerwait", otherId, "Ownerwaiting", "waiting", 4);
   await mk("turndownme", otherId, "Turndownme", "waiting", 5);
+  await sql("UPDATE parts SET uber = true WHERE id IN ('capalive', 'capawait', 'ownerwait')");
   const cookieFor = async (id) => `${A.COOKIE}=${await A.note("test-secret", { id, round: 1 })}`;
   const capaCookie = await cookieFor(capaId), otherCookie = await cookieFor(otherId);
 
@@ -1004,6 +1038,7 @@ let theirs;
   eq(r.status, 200, "visitor search " + JSON.stringify(r.json));
   eq(r.json.parts.map((p) => p.id), ["capalive"], "visitor search gives parts");
   eq([r.json.parts[0].category, r.json.parts[0].photo], ["Electrical", "/photo/capalivephoto/small"]);
+  eq(r.json.parts[0].uber, true, "uber on a Capa search card");
   eq([r.json.name, r.json.say, r.json.acts], [null, "Found one", []], "markdown taken out");
   eq(r.json.memory, ["Drives a Camry", "Likes short answers"], "a visitor's memory stays theirs");
   eq(toolNames(), ["find_parts", "open_part", "text_seller"], "no seller or owner tools for a visitor");
@@ -1016,6 +1051,7 @@ let theirs;
     ], "talk roles, did in words, neighbours joined");
     eq(msgs.find((m) => Array.isArray(m.content)).content.map((x) => x.type), ["text", "image_url"], "only a jpeg data photo is seen");
     eq(toolResults()[0].parts[0].category, "Electrical", "the model gets the category");
+    eq(toolResults()[0].parts[0].uber, true, "the model gets uber from find_parts");
     ok(!("photo" in toolResults()[0].parts[0]), "the model gets no photo address from search");
   }
   // calling a tool this person was not given gives no act
@@ -1031,19 +1067,29 @@ let theirs;
      [[], ["You cannot do that", "You cannot do that", "You cannot do that", "You cannot do that"]],
      "a visitor calling seller and owner tools gets no act");
 
+  script([reply("", [tc("find_parts", { q: "capawidget", uber: true })]), reply("Only Uber ones")]);
+  r = await callCapa("/api/capa", { body: ask("only ones that can go by Uber") });
+  eq(r.json.parts.map((p) => p.id), ["capalive"], "find_parts with uber filters");
+  script([reply("", [tc("find_parts", { q: "otherwidget", uber: "true" })]), reply("None")]);
+  r = await callCapa("/api/capa", { body: ask("otherwidget by Uber?") });
+  eq(r.json.parts, [], "find_parts uber as a string still filters");
+  script([reply("", [tc("find_parts", { q: "capawidget", uber: "false" })]), reply("Found")]);
+  r = await callCapa("/api/capa", { body: ask("capawidget, no Uber needed") });
+  eq(r.json.parts.map((p) => p.id), ["capalive"], "find_parts uber false does not filter");
+
   // open one part, and text its seller: a card, nothing sent
   script([reply("", [tc("open_part", { id: "capalive" })]), reply("Here it is")]);
   r = await callCapa("/api/capa", { body: ask("open it") });
   eq(r.json.parts.map((p) => [p.id, p.photo]), [["capalive", "/photo/capalivephoto/small"]],
      "open_part is also parts, as a card");
-  eq([toolResults()[0].photos, toolResults()[0].seller], [1, "Capa Shop"],
+  eq([toolResults()[0].photos, toolResults()[0].seller, toolResults()[0].uber], [1, "Capa Shop", true],
      "open_part gives the number of photos, not their addresses");
   ok(!JSON.stringify(toolResults()[0]).includes("/photo/"), "no photo addresses to the model");
   script([reply("", [tc("text_seller", { id: "capalive", message: "Is this still there?" })]), reply("")]);
   r = await unchanged("text_seller", () => callCapa("/api/capa", { body: ask("text them") }));
   eq(r.json.acts, [{ do: "text_seller",
     part: { title: "Capawidget", category: "Electrical", make: "Ford", model: "F-150",
-            from: 2015, to: 2020, price: 89, county: "Harris", note: "A note." },
+            from: 2015, to: 2020, price: 89, county: "Harris", note: "A note.", uber: true },
     seller: "Capa Shop", phone: "(713) 555-0120", message: "Is this still there?" }], "text_seller act");
   eq(r.json.say, "It is ready below.", "empty words with an act");
 
@@ -1054,6 +1100,8 @@ let theirs;
      && !toolNames().includes("desk") && !toolNames().includes("go_live"), "seller tools, no owner tools");
   {
     const mine = toolResults()[0].parts;
+    ok(mine.some((p) => p.id === "capawait" && p.state === "waiting" && p.photos === 1 && p.uber === true),
+       "my_parts carries uber");
     ok(mine.some((p) => p.id === "capawait" && p.state === "waiting" && p.photos === 1),
        "my_parts with states and photo counts");
     ok(!mine.some((p) => p.id === "otherlive"), "my_parts is only their own");
@@ -1064,9 +1112,10 @@ let theirs;
   };
   r = await sellerAct("sell_part", [tc("sell_part",
     { title: "Mirror", category: "Body panels", make: "Honda", model: "Civic",
-      from: "2008", to: "2011", price: "60", county: "Harris" })], ask("sell", { photos: 2 }));
-  eq([r.json.acts[0].do, r.json.acts[0].part.price, r.json.acts[0].part.from, r.json.acts[0].part.note],
-     ["sell_part", 60, 2008, ""], "sell_part act, numbers as strings turned into numbers");
+      from: "2008", to: "2011", price: "60", county: "Harris", uber: "true" })], ask("sell", { photos: 2 }));
+  eq([r.json.acts[0].do, r.json.acts[0].part.price, r.json.acts[0].part.from, r.json.acts[0].part.note,
+      r.json.acts[0].part.uber],
+     ["sell_part", 60, 2008, "", true], "sell_part act, numbers and uber as strings turned into values");
   r = await sellerAct("sell_part no photo", [tc("sell_part",
     { title: "Mirror", category: "Body panels", make: "Honda", model: "Civic",
       from: 2008, to: 2011, price: 60, county: "Harris" })], ask("sell"));
@@ -1077,8 +1126,15 @@ let theirs;
   eq([r.json.acts[0].do, r.json.acts[0].part.price, r.json.acts[0].was.price, r.json.acts[0].photos,
       r.json.acts[0].have], ["change_part", 55, 89, "add", [{ id: "capawaitphoto", small: "/photo/capawaitphoto/small" }]],
      "change_part act, arguments as a string, was and have");
+  eq([r.json.acts[0].part.uber, r.json.acts[0].was.uber], [true, true],
+     "changing only the price keeps uber");
+  r = await sellerAct("change_part uber only", [tc("change_part", { id: "capawait", uber: "false" })],
+                      ask("no Uber after all"));
+  eq([r.json.acts[0].do, r.json.acts[0].part.uber, r.json.acts[0].was.uber],
+     ["change_part", false, true], "a change of only uber counts as a change");
   for (const [what, args, say] of [
     ["no change", { id: "capawait", price: 89 }, "Nothing would change"],
+    ["no uber change", { id: "capawait", uber: true }, "Nothing would change"],
     ["sold", { id: "capasold", price: 5 }, "A sold part cannot be changed"],
     ["another seller's", { id: "otherlive", price: 5 }, "That part is gone"],
     ["bad field", { id: "capawait", price: 0 }, "A price in whole dollars, please"],
@@ -1115,6 +1171,8 @@ let theirs;
   {
     const d = toolResults()[0];
     ok(d.waiting.length <= 21 && d.live.length <= 21, "desk at most 21 of each");
+    ok(d.waiting.some((p) => p.id === "ownerwait" && p.turn === 4 && p.photos === 1 && p.uber === true),
+       "desk carries uber");
     ok(d.waiting.some((p) => p.id === "ownerwait" && p.turn === 4 && p.photos === 1),
        "desk waiting with turn and photo count");
     ok(!JSON.stringify(d).includes("@shop.example"), "desk without emails");
