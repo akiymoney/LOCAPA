@@ -16,7 +16,7 @@ import { MODEL, READ, READY, WRITE, keep, words } from "./capa-words.js";
 
 const MOST_NOTES = 34, MOST_ACTS = 5, MOST_CALLS = 5;
 const RESTING = "Capa is resting. Search still works";
-const PART_FIELDS = ["title", "category", "make", "model", "from", "to", "price", "county", "note"];
+const PART_FIELDS = ["title", "category", "make", "model", "from", "to", "price", "county", "note", "uber"];
 
 // ---- the body, cleaned to what the spec allows; anything else is dropped, never trusted
 const cleanNotes = (v) => {
@@ -99,7 +99,7 @@ const partOf = (p) => Object.fromEntries(PART_FIELDS.map((k) => [k, p[k]]));
 const haveOf = (photos) => photos.map((p) => ({ id: p.id, small: `/photo/${p.id}/small` }));
 const cardOf = (p) => ({ // a part as /api/parts gives it, for the cards on the screen
   id: p.id, title: p.title, make: p.make, model: p.model, from: p.from, to: p.to,
-  price: p.price, county: p.county, category: p.category, photo: p.photo ?? null,
+  price: p.price, county: p.county, category: p.category, uber: p.uber === true, photo: p.photo ?? null,
 });
 
 // Numbers may come as strings; clean whole numbers become numbers.
@@ -107,6 +107,9 @@ function numified(args) {
   const out = { ...args };
   for (const k of ["from", "to", "price", "year"]) {
     if (typeof out[k] === "string" && /^-?\d+$/.test(out[k].trim())) out[k] = Number(out[k].trim());
+  }
+  if (typeof out.uber === "string" && ["true", "false"].includes(out.uber.trim().toLowerCase())) {
+    out.uber = out.uber.trim().toLowerCase() === "true";
   }
   return out;
 }
@@ -273,11 +276,12 @@ async function tool(ctx, who, body, state, name, args) {
       }
       if (parts.CATS.includes(args.category)) u.set("category", args.category);
       if (parts.COUNTIES.includes(args.county)) u.set("county", args.county);
+      if (args.uber === true) u.set("uber", "1");
       const found = (await parts.search(ctx, u)).parts.slice(0, 5);
       state.parts = found; // as /api/parts gives them; the last search of the turn wins
       return { parts: found.map((p) => ({
         id: p.id, title: p.title, price: p.price, from: p.from, to: p.to,
-        make: p.make, model: p.model, category: p.category, county: p.county,
+        make: p.make, model: p.model, category: p.category, county: p.county, uber: p.uber,
       })) };
     }
     case "open_part": {
@@ -290,7 +294,7 @@ async function tool(ctx, who, body, state, name, args) {
       return { parts: mine.map((p) => ({
         id: p.id, title: p.title, price: p.price, from: p.from, to: p.to, make: p.make,
         model: p.model, category: p.category, county: p.county, note: p.note,
-        state: p.state, said: p.said, photos: p.photos.length,
+        uber: p.uber, state: p.state, said: p.said, photos: p.photos.length,
       })) };
     }
     case "desk": {
@@ -298,7 +302,7 @@ async function tool(ctx, who, body, state, name, args) {
       const rows = (list) => list.slice(0, 21).map((p) => ({
         id: p.id, turn: p.turn, title: p.title, category: p.category, make: p.make, model: p.model,
         from: p.from, to: p.to, price: p.price, county: p.county, note: p.note, sent: p.sent,
-        seller: p.seller, phone: p.phone, photos: p.photos.length, // no emails
+        uber: p.uber, seller: p.seller, phone: p.phone, photos: p.photos.length, // no emails
       }));
       return { waiting: rows(d.waiting), live: rows(d.live) };
     }

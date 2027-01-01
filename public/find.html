@@ -21,14 +21,15 @@ details{margin-top:8px}summary{display:inline-flex;align-items:center;min-height
   <details id="det"><summary id="sum">Filters</summary><div class="filters">
     <select id="make" aria-label="Make"></select><select id="model" aria-label="Model"></select>
     <input id="year" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Year">
-    <select id="category" aria-label="Category"></select><select id="county" aria-label="County"></select></div></details>
+    <select id="category" aria-label="Category"></select><select id="county" aria-label="County"></select>
+    <select id="uber" aria-label="Delivery"><option value="">Any delivery</option><option value="1">Can go by Uber</option></select></div></details>
   <p id="count" role="status"></p><div class="parts" id="parts"></div><button type="button" class="btn line" id="more" hidden>More parts</button>
   <div id="none" hidden><button type="button" class="btn line" id="all">Show all parts</button><a class="btn" href="/sell">Sell a part</a></div>
 </main>
 <script src="/cars.js"></script>
 <script>
 'use strict';
-const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e},KEYS=['make','model','year','category','county'];
+const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e},KEYS=['make','model','year','category','county','uber'];
 const fill=(id,first,all)=>$(id).replaceChildren(make('option',{value:'',textContent:first}),...all.map(v=>make('option',{value:v,textContent:v})));
 const models=()=>{const m=$('make').value;fill('model','Any model',CARS[m]||[]);$('model').disabled=!m};
 fill('make','Any make',Object.keys(CARS));fill('category','Any category',CATS.map(c=>c[1]));fill('county','Any county',COUNTIES);
@@ -39,10 +40,10 @@ const fits=p=>(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
 let page=1,turn=0;
 async function load(next){const mine=++turn,u=asked(),n=KEYS.filter(k=>u.has(k)).length;page=next?page+1:1;if(page>1)u.set('page',page);$('sum').textContent=n?'Filters ('+n+')':'Filters';if(n&&!next)$('det').open=true;$('more').hidden=$('none').hidden=true;if(!next){$('parts').replaceChildren();$('count').textContent='Looking…'}
  let g;try{const r=await fetch('/api/parts?'+u);if(!r.ok)throw 0;g=await r.json()}catch(e){if(mine!==turn)return;if(next)page--;$('count').textContent='That did not load. Try again';$('more').hidden=!next;return}if(mine!==turn)return;
- $('parts').append(...g.parts.map(p=>make('a',{className:'one',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title,loading:'lazy'}),make('div',{},make('b',{textContent:'$'+p.price.toLocaleString('en-US')}),make('span',{textContent:p.title}),make('small',{textContent:fits(p)}),make('small',{textContent:p.county+' County'})))));
+ $('parts').append(...g.parts.map(p=>make('a',{className:'one',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title,loading:'lazy'}),make('div',{},make('b',{textContent:'$'+p.price.toLocaleString('en-US')}),make('span',{textContent:p.title}),make('small',{textContent:fits(p)}),make('small',{textContent:p.county+' County'}),...(p.uber?[make('small',{className:'ub',textContent:'Can go by Uber'})]:[])))));
  const c=$('parts').children.length,any=[...u.keys()].some(k=>k!=='page');$('more').hidden=!g.more;$('none').hidden=!!c;$('all').hidden=!any;$('count').textContent=!c?(any?'Nothing like that yet.':'No parts are live yet. Yours could be the first.'):g.more?'':c===1?'1 part':c+' parts'}
 function go(){const u=asked().toString();if(u!==location.search.slice(1))history.pushState(null,'',u?'/find?'+u:'/find');load()}
-$('form').onsubmit=e=>{e.preventDefault();$('q').blur();go()};$('make').onchange=()=>{models();go()};for(const k of ['model','category','county'])$(k).onchange=go;
+$('form').onsubmit=e=>{e.preventDefault();$('q').blur();go()};$('make').onchange=()=>{models();go()};for(const k of ['model','category','county','uber'])$(k).onchange=go;
 $('year').oninput=()=>{if(/^(\d{4})?$/.test($('year').value))go()};$('more').onclick=()=>load(true);$('all').onclick=()=>{history.pushState(null,'','/find');read();load()};
 addEventListener('popstate',()=>{read();load()});read();load();
 </script></body></html>

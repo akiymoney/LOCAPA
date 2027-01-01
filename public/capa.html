@@ -45,7 +45,7 @@ async function call(u,d){let r;try{r=await fetch('/api/'+u,!d?{cache:'no-store'}
 const ask=(u,d)=>call('sell/'+u,d); /* photos.js sends photos with it */
 
 /* what is on the page */
-const end=()=>scrollTo({top:document.body.scrollHeight,behavior:'smooth'}),card=p=>make('a',{className:'one',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title}),make('div',{},make('b',{textContent:money(p.price)}),make('span',{textContent:p.title}),make('small',{textContent:fits(p)}),make('small',{textContent:p.county+' County'})));
+const end=()=>scrollTo({top:document.body.scrollHeight,behavior:'smooth'}),card=p=>make('a',{className:'one',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title}),make('div',{},make('b',{textContent:money(p.price)}),make('span',{textContent:p.title}),make('small',{textContent:fits(p)}),make('small',{textContent:p.county+' County'}),p.uber&&make('small',{className:'ub',textContent:'Can go by Uber'})));
 const para=(w,t)=>make('p',{className:w,textContent:t});
 function put(m){$('talk').append(para(m.who,m.text));if(m.parts&&m.parts.length)$('talk').append(make('div',{className:'parts'},...m.parts.map(card)))}
 function say(w,text,parts){const m={who:w,text};if(parts&&parts.length)m.parts=parts;talk.push(m);store();put(m);chips()}
@@ -67,12 +67,12 @@ async function send(text){text=text.trim();if(busy||!text&&!pics.some(p=>!p.seen
 
 /* what Capa got ready. Nothing happens until this button is tapped, and then it goes through the same door as the Sell page or the desk */
 const DO={sell_part:['Send it in','Sent in for approval'],change_part:['Send change','Change sent in for approval'],mark_sold:['Mark sold','Marked sold'],remove_part:['Remove it','Removed',1],go_live:['Go live','Live now'],turn_down:['Turn it down','Turned down',1],text_seller:['Open the text','Text opened'],log_out:['Log out','Logged out'],delete_account:['Delete my account','Account deleted',1]};
-const SHOW=[['title',v=>v],['price',money],['category',v=>v],['make',v=>v],['model',v=>v],['from',v=>'From '+v],['to',v=>'To '+v],['county',v=>v+' County'],['note',v=>v]];
+const SHOW=[['title',v=>v],['price',money],['category',v=>v],['make',v=>v],['model',v=>v],['from',v=>'From '+v],['to',v=>'To '+v],['county',v=>v+' County'],['note',v=>v],['uber',v=>v?'Can go by Uber':'No Uber']];
 function act(a){const [go,did,red]=DO[a.do],p=a.part||{},news=a.do==='sell_part'||a.photos==='add'||a.photos==='replace',mine=news?pics.slice():[],shots=[...(a.photos==='replace'||a.do==='sell_part'?[]:(a.have||[]).map(x=>x.small)),...mine.map(x=>x[x.use].see)];
  const box=make('div',{className:'box act'}),note=para('say',''),text=make('div'),name=p.title?p.title+(p.price?' · '+money(p.price):''):a.do==='log_out'?'Log out on this device':'Delete your account and all your parts';
  text.append(make('b',{textContent:name}));
  if(a.do==='change_part'){for(const [k,f] of SHOW)if(a.was[k]!==p[k]){const q=make('p');q.append(make('s',{textContent:a.was[k]===''?'no note':f(a.was[k])}),' → '+(p[k]===''?'no note':f(p[k])));text.append(q)}if(a.photos)text.append(make('p',{textContent:a.photos==='add'?'With your new photos':'Your new photos replace the old ones'}))}
- else if(p.make&&a.do!=='text_seller')text.append(make('p',{textContent:fits(p)+'\n'+p.category+', '+p.county+' County'+(p.note?'\n'+p.note:'')}));
+ else if(p.make&&a.do!=='text_seller')text.append(make('p',{textContent:fits(p)+'\n'+p.category+', '+p.county+' County'+(p.uber?'\nCan go by Uber':'')+(p.note?'\n'+p.note:'')}));
  if(a.said)text.append(make('p',{textContent:'“'+a.said+'”'}));if(a.message)text.append(make('p',{textContent:'To '+a.seller+': “'+a.message+'”'}));if(a.do==='delete_account')text.append(make('p',{textContent:'This cannot be undone.'}));
  if(shots.length)box.append(make('div',{className:'shots'+(shots.length>1?' many':'')},...shots.map(s=>make('img',{src:s,alt:p.title}))));if(shots.length!==1)text.style.gridColumn='1/-1';
  const no=make('button',{type:'button',className:'btn line',textContent:'Not now',onclick(){box.remove()}}),yes=make(a.do==='text_seller'?'a':'button',{className:'btn'+(red?' red':''),textContent:go}),row=make('div',{className:'two'},no,yes);
@@ -88,7 +88,7 @@ async function run(a,mine,tell){const id={id:a.id};
  if(a.do==='sell_part'||a.do==='change_part'){const p=a.part;if(mine.some(x=>x.busy)){tell('Cleaning…');await Promise.all(mine.map(x=>x.work))}
   for(const [n,x] of mine.entries())if(!x.id){tell('Photo '+(n+1)+' of '+mine.length);await sendPhoto(x)}tell('Sending…');
   const photos=[...(a.do==='sell_part'||a.photos==='replace'?[]:a.have.map(x=>x.id)),...mine.map(x=>x.id)];if(!photos.length)throw Error('Add a photo first');if(photos.length>MOST)throw Error('Five photos is the most');
-  return ask('part',{id:a.id||'',title:p.title,category:p.category,make:p.make,model:p.model,from:p.from,to:p.to,price:p.price,county:p.county,note:p.note,photos})}
+  return ask('part',{id:a.id||'',title:p.title,category:p.category,make:p.make,model:p.model,from:p.from,to:p.to,price:p.price,county:p.county,note:p.note,uber:p.uber,photos})}
  if(a.do==='mark_sold')return ask('part/sold',id);if(a.do==='remove_part')return ask('part/delete',id);
  if(a.do==='go_live')return call('desk/live',{...id,turn:a.turn});if(a.do==='turn_down')return call('desk/no',{...id,turn:a.turn,said:a.said});
  if(a.do==='log_out')return ask('out',{});if(a.do==='delete_account')return ask('delete',{})}

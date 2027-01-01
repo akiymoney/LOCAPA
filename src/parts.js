@@ -23,6 +23,7 @@ export const TABLES = [
   // approve a version they did not look at.
   "ALTER TABLE parts ADD COLUMN IF NOT EXISTS turn integer NOT NULL DEFAULT 1",
   "ALTER TABLE parts ADD COLUMN IF NOT EXISTS sent timestamptz NOT NULL DEFAULT now()",
+  "ALTER TABLE parts ADD COLUMN IF NOT EXISTS uber boolean NOT NULL DEFAULT false",
 ];
 
 const ready = new Map(); // hashed database address -> true once the tables are made; never a promise
@@ -67,6 +68,7 @@ export function checked(d) {
     price: whole(d, "price", 1, 99999, "A price in whole dollars, please"),
     county: d.county,
     note: d.note != null ? text(d, "note", 233, "That note is too long", 0) : "",
+    uber: d.uber === true,
   };
   if (!CATS.includes(part.category)) throw new No(400, "Pick a category");
   if (!COUNTIES.includes(part.county)) throw new No(400, "Pick your county");
@@ -84,7 +86,7 @@ export function checked(d) {
 async function shown(ctx, seller) {
   // The seller's own page: who they are, and their parts, newest first. Photo addresses, never the photos.
   const sql = await tables(ctx);
-  const rows = await sql`SELECT id, title, category, make, model, from_year, to_year, price, county, note, state, said
+  const rows = await sql`SELECT id, title, category, make, model, from_year, to_year, price, county, note, uber, state, said
     FROM parts WHERE seller = ${seller.id} ORDER BY made DESC, id DESC`;
   const pics = {};
   if (rows.length) {
@@ -98,7 +100,7 @@ async function shown(ctx, seller) {
     parts: rows.map((r) => ({
       id: r.id, title: r.title, category: r.category, make: r.make, model: r.model,
       from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
-      note: r.note, state: r.state, said: r.said, photos: pics[r.id] || [],
+      note: r.note, uber: r.uber === true, state: r.state, said: r.said, photos: pics[r.id] || [],
     })),
   };
 }
@@ -128,11 +130,11 @@ export async function save(ctx, seller, d) {
     // Every condition is in the SQL itself; a guard line undoes the whole thing when one does not hold.
     const results = await sql.transaction([
       isNew
-        ? sql`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, note)
+        ? sql`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, note, uber)
             VALUES (${pid}, ${seller.id}, ${part.title}, ${part.category}, ${part.make}, ${part.model},
-                    ${part.from}, ${part.to}, ${part.price}, ${part.county}, ${part.note}) ON CONFLICT DO NOTHING`
+                    ${part.from}, ${part.to}, ${part.price}, ${part.county}, ${part.note}, ${part.uber}) ON CONFLICT DO NOTHING`
         : sql`UPDATE parts SET title = ${part.title}, category = ${part.category}, make = ${part.make}, model = ${part.model},
-              from_year = ${part.from}, to_year = ${part.to}, price = ${part.price}, county = ${part.county}, note = ${part.note},
+              from_year = ${part.from}, to_year = ${part.to}, price = ${part.price}, county = ${part.county}, note = ${part.note}, uber = ${part.uber},
               state = 'waiting', said = '', turn = turn + 1, sent = now()
               WHERE id = ${pid} AND seller = ${seller.id} AND state <> 'sold'`,
       sql`SELECT 1/(CASE WHEN EXISTS (SELECT 1 FROM parts WHERE id = ${pid} AND seller = ${seller.id} AND state = 'waiting'
@@ -239,7 +241,7 @@ async function deskRows(ctx, state, order) {
   const sql = await tables(ctx);
   const rows = await sql.query(
     `SELECT p.id, p.turn, p.title, p.category, p.make, p.model, p.from_year, p.to_year, p.price,
-       p.county, p.note, (extract(epoch from p.sent) * 1000)::bigint AS sent_ms, s.name AS seller, s.phone, s.email
+       p.county, p.note, p.uber, (extract(epoch from p.sent) * 1000)::bigint AS sent_ms, s.name AS seller, s.phone, s.email
      FROM parts p JOIN sellers s ON s.id = p.seller
      WHERE p.state = $1 ORDER BY p.sent ${order}, p.id ${order} LIMIT 89`, [state]);
   const pics = {};
@@ -253,7 +255,7 @@ async function deskRows(ctx, state, order) {
   return rows.map((r) => ({
     id: r.id, turn: Number(r.turn), title: r.title, category: r.category, make: r.make, model: r.model,
     from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
-    note: r.note, sent: new Date(Number(r.sent_ms)).toISOString(),
+    note: r.note, uber: r.uber === true, sent: new Date(Number(r.sent_ms)).toISOString(),
     seller: r.seller, phone: shownPhone(r.phone), email: r.email, photos: pics[r.id] || [],
   }));
 }
@@ -315,7 +317,7 @@ export async function search(ctx, u) {
   const pageText = String(u.get("page") ?? "");
   const page = /^\d+$/.test(pageText) && 1 <= Number(pageText) && Number(pageText) <= 89 ? Number(pageText) : 1;
   const rows = await sql.query(
-    `SELECT p.id, p.title, p.category, p.make, p.model, p.from_year, p.to_year, p.price, p.county,
+    `SELECT p.id, p.title, p.category, p.make, p.model, p.from_year, p.to_year, p.price, p.county, p.uber,
        (SELECT x.id FROM part_photos x WHERE x.part = p.id ORDER BY x.pos LIMIT 1) AS photo
      FROM parts p
      WHERE p.state = 'live'
@@ -323,16 +325,17 @@ export async function search(ctx, u) {
        AND ($3 = '' OR p.category = $3) AND ($4 = '' OR p.county = $4)
        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($5::jsonb) y
          WHERE y::int NOT BETWEEN p.from_year AND p.to_year)
+       AND ($8 = false OR p.uber)
        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($6::jsonb) w
          WHERE strpos(regexp_replace(lower(concat_ws(' ', p.title, p.category, p.make, p.model, p.county)),
            '[^a-z0-9 ]', '', 'g'), w) = 0)
      ORDER BY p.made DESC, p.id DESC LIMIT 22 OFFSET $7`,
     [filter(u.get("make")), filter(u.get("model")), filter(u.get("category")), filter(u.get("county")),
-     JSON.stringify(years), JSON.stringify(words), (page - 1) * 21]);
+     JSON.stringify(years), JSON.stringify(words), (page - 1) * 21, u.get("uber") === "1"]);
   return {
     parts: rows.slice(0, 21).map((r) => ({
       id: r.id, title: r.title, category: r.category, make: r.make, model: r.model,
-      from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
+      from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county, uber: r.uber === true,
       photo: r.photo ? `/photo/${r.photo}/small` : null,
     })),
     more: rows.length > 21,
@@ -344,14 +347,14 @@ export async function detail(ctx, id) {
   const sql = await tables(ctx);
   const pid = String(id ?? "").slice(0, 55);
   const row = pid ? (await sql`SELECT p.id, p.title, p.category, p.make, p.model, p.from_year, p.to_year,
-      p.price, p.county, p.note, s.name AS seller, s.phone
+      p.price, p.county, p.note, p.uber, s.name AS seller, s.phone
     FROM parts p JOIN sellers s ON s.id = p.seller WHERE p.id = ${pid} AND p.state = 'live'`)[0] : null;
   if (!row) throw new No(404, "That part is gone");
   const pics = await sql`SELECT id FROM part_photos WHERE part = ${pid} ORDER BY pos`;
   return {
     id: row.id, title: row.title, category: row.category, make: row.make, model: row.model,
     from: Number(row.from_year), to: Number(row.to_year), price: Number(row.price), county: row.county,
-    note: row.note, seller: row.seller, phone: shownPhone(row.phone),
+    note: row.note, uber: row.uber === true, seller: row.seller, phone: shownPhone(row.phone),
     photos: pics.map((p) => `/photo/${p.id}/big`),
   };
 }

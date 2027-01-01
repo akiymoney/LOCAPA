@@ -34,7 +34,7 @@ function card(p){const box=make('div',{className:'box'}),go=make('div',{classNam
  function why(){const t=make('input',{maxLength:144,placeholder:'Or write why'}),w=make('div',{className:'why'},...WHY.map(s=>{const b=make('button',{type:'button',textContent:s,onclick(){act('/no',p,{said:s},b)}});return b}));t.setAttribute('aria-label','Why');
   const send=make('button',{type:'button',className:'btn',textContent:'Send',onclick(){if(t.value.trim())act('/no',p,{said:t.value.trim()},send);else t.focus()}});w.append(t,make('div',{className:'two'},make('button',{type:'button',className:'btn line',textContent:'Cancel',onclick(){w.replaceWith(go)}}),send));return w}
  box.append(make('div',{className:'reel'},...p.photos.map((x,n)=>make('img',{src:x.big,alt:p.title+', photo '+(n+1),loading:'lazy',onclick(){view(p.photos.map(y=>y.big),n,p.title)}}))),
-  make('b',{textContent:'$'+p.price.toLocaleString('en-US')+' · '+p.title}),make('p',{textContent:(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model+'\n'+p.category+', '+p.county+' County'}),p.note&&make('p',{textContent:p.note}),
+  make('b',{textContent:'$'+p.price.toLocaleString('en-US')+' · '+p.title}),make('p',{textContent:(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model+'\n'+p.category+', '+p.county+' County'}),p.uber&&make('p',{className:'ub',textContent:'Can go by Uber'}),p.note&&make('p',{textContent:p.note}),
   make('small',{textContent:p.photos.length+(p.photos.length===1?' photo':' photos')+', sent '+ago(p.sent)+' ago\n'+p.seller+', '+p.phone+', '+p.email,style:'white-space:pre-line'}),go);return box}
 for(const t of ['waiting','live'])$(t).onclick=()=>{tab=t;say('');paint()};
 load();

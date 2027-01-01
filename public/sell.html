@@ -56,6 +56,7 @@ section{display:none}body[data-view=about] [data-screen=about],body[data-view=ne
   <div class="two" id="other" hidden><input id="make2" maxlength="34" placeholder="Which make?" aria-label="Which make?"><input id="model2" maxlength="34" placeholder="Which model?" aria-label="Which model?"></div>
   <div class="two"><div><label for="from">From year</label><input id="from" inputmode="numeric" maxlength="4" placeholder="2015"></div><div><label for="to">To year</label><input id="to" inputmode="numeric" maxlength="4" placeholder="2020"></div></div>
   <div class="two"><div><label for="price">Price</label><div class="money"><input id="price" inputmode="numeric" maxlength="6" placeholder="89"></div></div><div><label for="county">County</label><select id="county"></select></div></div>
+  <label class="tick"><input type="checkbox" id="uber">Can go by Uber</label><p class="hint">For parts that fit in a car trunk: under 30 lbs and under $100. No batteries, airbags or anything with fluid. The buyer books and pays Uber. You hand it to the driver.</p>
   <label for="note">Anything a buyer should know? (optional)</label><textarea id="note" maxlength="233" placeholder="Pulled from a running truck. Small scratch on the housing."></textarea>
   <p class="say" role="status"></p><button class="btn" id="send"></button><p class="hint">We look at every part before it goes live.</p></form></section>
 </main>
@@ -123,7 +124,7 @@ const STATE={waiting:['We are looking at it','var(--warn)'],live:['Live','var(--
 const fits=p=>(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
 function paint(){$('who').textContent=who.name;$('as').textContent=who.phone;$('desk').hidden=!who.owner;
  $('parts').replaceChildren(...(who.parts.length?who.parts.map(p=>{const s=STATE[p.state],st=make('span',{className:'st',textContent:s[0]});st.style.setProperty('--c',s[1]);
-  return make('div',{className:'box mine'},make('img',{src:p.photos[0].small,alt:p.title}),make('div',{},make('b',{textContent:p.title+' · $'+p.price.toLocaleString('en-US')}),make('p',{textContent:fits(p)}),make('p',{textContent:p.county+' County'}),st,p.state==='no'&&p.said?make('p',{textContent:p.said}):null),
+  return make('div',{className:'box mine'},make('img',{src:p.photos[0].small,alt:p.title}),make('div',{},make('b',{textContent:p.title+' · $'+p.price.toLocaleString('en-US')}),make('p',{textContent:fits(p)}),make('p',{textContent:p.county+' County'}),p.uber?make('p',{className:'ub',textContent:'Can go by Uber'}):null,st,p.state==='no'&&p.said?make('p',{textContent:p.said}):null),
    make('div',{className:'acts'},p.state!=='sold'?text('Edit',()=>start(p)):null,p.state==='live'?text('Mark sold',()=>act('part/sold',p)):null,text('Remove',()=>confirm('Remove '+p.title+'?')&&act('part/delete',p))))}):[make('div',{className:'box'},make('b',{textContent:'No parts yet'}),make('p',{className:'hint',textContent:'Your first one takes about a minute.'}))]))}
 async function act(u,p){try{who=await ask(u,{id:p.id});paint();say('')}catch(e){if(e.status===401)unlock('open');else say(e.message)}}
 $('post').onclick=()=>start();
@@ -132,7 +133,7 @@ $('out').onclick=()=>leave('out');$('del').onclick=()=>{if(confirm('Delete your 
 
 /* one part. Photos are made small here, before they leave the phone; that also removes where they were taken */
 function start(p){editing=p?p.id:'';pics=p?p.photos.map(x=>({id:x.id,see:x.small})):[];$('phead').textContent=p?'Edit your part':'Sell a part';$('send').textContent=p?'Send the change':'Send it in';
- for(const k of ['title','from','to','price','note'])$(k).value=p?p[k]:'';setCar(p?p.make:'',p?p.model:'');$('cat').value=p?p.category:'';$('county').value=p?p.county:who.parts[0]?who.parts[0].county:'';draw();show('part')}
+ for(const k of ['title','from','to','price','note'])$(k).value=p?p[k]:'';$('uber').checked=!!(p&&p.uber);setCar(p?p.make:'',p?p.model:'');$('cat').value=p?p.category:'';$('county').value=p?p.county:who.parts[0]?who.parts[0].county:'';draw();show('part')}
 function draw(){for(const e of $('pics').querySelectorAll('.pic'))e.remove();
  $('add').before(...pics.map((p,n)=>{const x=make('button',{type:'button',onclick(){p.gone=true;pics.splice(pics.indexOf(p),1);draw()}});x.setAttribute('aria-label','Remove photo '+(n+1));
   const two=p.studio&&make('button',{type:'button',className:'swap',textContent:p.use==='studio'?'Use original':'Use studio',onclick(){p.use=p.use==='studio'?'own':'studio';p.id='';draw()}});
@@ -145,7 +146,7 @@ $('partform').onsubmit=async e=>{e.preventDefault();const v=k=>$(k).value.trim()
  const b=$('send'),t=b.textContent;b.disabled=true;
  try{if(pics.some(p=>p.busy)){b.textContent='Cleaning the photos…';await Promise.all(pics.map(p=>p.work))}
   for(const [n,p] of pics.entries())if(!p.id){b.textContent='Photo '+(n+1)+' of '+pics.length;await sendPhoto(p)}
-  b.textContent='Sending…';mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:mk,model:md,from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),photos:pics.map(p=>p.id)}))}
+  b.textContent='Sending…';mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:mk,model:md,from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),uber:$('uber').checked,photos:pics.map(p=>p.id)}))}
  catch(x){if(x.status===401){after='part';unlock('open')}else say(x.message)}b.disabled=false;b.textContent=t};
 
 /* arriving: from an email link, or already logged in */
