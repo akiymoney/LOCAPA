@@ -1,5 +1,6 @@
-FROM nginx:alpine
-COPY index.html /usr/share/nginx/html/
-COPY assets /usr/share/nginx/html/assets
-RUN mkdir -p /etc/nginx/templates && printf 'server { listen ${PORT}; root /usr/share/nginx/html; location / { try_files $uri /index.html; } }\n' > /etc/nginx/templates/default.conf.template
-ENV PORT=10000
+FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]
