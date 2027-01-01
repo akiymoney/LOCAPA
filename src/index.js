@@ -1,6 +1,7 @@
-// LOCAPA Worker: the sellers' own page behind their phone's lock, and the buyers' open search.
-// Cloudflare itself serves /, /sell, /find and /part from public/; this Worker gets everything else:
-// /api/sell/*, /api/parts, /api/part, /photo/*, /health, and 404 for the rest.
+// LOCAPA Worker: the sellers' own page behind their phone's lock, the owner's approval desk, and the
+// buyers' open search. Cloudflare itself serves /, /sell, /desk, /find and /part from public/; this
+// Worker gets everything else: /api/sell/*, /api/desk*, /api/parts, /api/part, /photo/*, /health, and
+// 404 for the rest.
 //
 // Settings, only ever in the Worker's secrets: DATABASE_URL (LOCAPA's own database), LOCAPA_SECRET (signs
 // the login cookie), and optionally EMAIL_KEY and EMAIL_ACCOUNT for sign-in links. The address comes from
@@ -115,6 +116,70 @@ const cookie = (request) => {
 const whose = (request, c) => accounts.read(c.env.LOCAPA_SECRET || "", cookie(request));
 const seller = async (request, c) => accounts.me(c, await whose(request, c));
 
+// The doors that read a raw or small body themselves, because the login (and for the desk, the owner)
+// is checked before the body is read. Origin first, as everywhere.
+function ownPage(request, c) {
+  if (!(c.env.LOCAPA_SECRET && c.env.DATABASE_URL)) throw new No(503, "Selling is not set up yet");
+  if (!c.originOk(request.headers.get("origin"))) throw new No(403, `Open ${c.rp}/sell`);
+}
+async function owner(request, c) {
+  const who = await seller(request, c); // 401 when not logged in
+  if (!who.owner) throw new No(404, "Not Found"); // for everyone else the desk does not exist
+  return who;
+}
+async function deskCall(request, c, work) {
+  if (request.method === "POST") ownPage(request, c);
+  else if (!(c.env.LOCAPA_SECRET && c.env.DATABASE_URL)) throw new No(503, "Selling is not set up yet");
+  await owner(request, c);
+  let d = {};
+  if (request.method === "POST") {
+    const bytes = await body(request, 13000);
+    try {
+      d = JSON.parse(new TextDecoder().decode(bytes) || "{}");
+      if (!d || typeof d !== "object" || Array.isArray(d)) throw 0;
+    } catch {
+      throw new No(400, "That could not be read");
+    }
+  }
+  return json(await work(d)); // no-store, as every answer here
+}
+
+const STUDIO_MOST = 987 * 1024;
+async function studio(request, c) {
+  // The cut-out: the photo streams to Cloudflare Images and the answer streams back. Nothing is read
+  // into memory and nothing is kept. Anything wrong on that side is 503 and the page quietly uses
+  // the original photo.
+  ownPage(request, c);
+  const who = await seller(request, c); // login first, before the body is read
+  const length = Number(request.headers.get("content-length") || 0);
+  if (!Number.isFinite(length) || length > STUDIO_MOST) throw new No(413, "That is too big");
+  await accounts.calmStudio(c, who.id); // at most 55 an hour per seller, counted like photo uploads
+  if (!c.env.IMAGES || !request.body) throw new No(503, "Our side did not answer. Try again");
+  let seen = 0, tooBig = false;
+  const counted = new TransformStream({
+    transform(chunk, out) {
+      seen += chunk.byteLength;
+      if (seen > STUDIO_MOST) { tooBig = true; throw new No(413, "That is too big"); }
+      out.enqueue(chunk);
+    },
+  });
+  let answer;
+  try {
+    const cut = await c.env.IMAGES.input(request.body.pipeThrough(counted))
+      .transform({ segment: "foreground" }).output({ format: "image/webp" });
+    answer = cut.response();
+  } catch (e) {
+    if (tooBig || e instanceof No) throw new No(413, "That is too big");
+    console.log("[sell] %s", e && e.name ? e.name : "Error");
+    throw new No(503, "Our side did not answer. Try again");
+  }
+  if (!answer || !answer.ok || !answer.body) throw new No(503, "Our side did not answer. Try again");
+  const headers = new Headers(answer.headers);
+  headers.set("Cache-Control", "no-store");
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(answer.body, { status: 200, headers });
+}
+
 const ROUTES = {
   "POST /api/sell/join/start": (r, c) => sell(r, c, (d) => accounts.joinStart(c, d)),
   "POST /api/sell/join": (r, c) => sell(r, c, (d) => accounts.join(c, d), { login: true }),
@@ -126,6 +191,10 @@ const ROUTES = {
   "POST /api/sell/add/start": (r, c) => sell(r, c, (d) => accounts.addStart(c, d)),
   "POST /api/sell/add": (r, c) => sell(r, c, (d) => accounts.add(c, d), { login: true }),
   "GET /api/sell/me": (r, c) => sell(r, c, async () => parts.page(c, await seller(r, c))),
+  "POST /api/sell/studio": (r, c) => studio(r, c),
+  "GET /api/desk": (r, c) => deskCall(r, c, () => parts.desk(c)),
+  "POST /api/desk/live": (r, c) => deskCall(r, c, (d) => parts.deskLive(c, d)),
+  "POST /api/desk/no": (r, c) => deskCall(r, c, (d) => parts.deskNo(c, d)),
   "POST /api/sell/photo": (r, c) => sell(r, c, async (readForm) => {
     const who = await seller(r, c); // login first, before reading the form
     return parts.upload(c, who, await readForm());
@@ -139,13 +208,16 @@ const ROUTES = {
 
 async function photo(request, c, pid, size) {
   if (request.method !== "GET") throw new No(404, "Not Found");
-  let sellerId = null;
+  let sellerId = null, isOwner = false;
   if (c.env.LOCAPA_SECRET && c.env.DATABASE_URL) {
-    try { sellerId = (await seller(request, c)).id; } catch { sellerId = null; } // an old login opens nothing private
+    try {
+      const who = await seller(request, c);
+      sellerId = who.id; isOwner = who.owner;
+    } catch { sellerId = null; } // an old login opens nothing private
   }
   let live;
   try {
-    live = await parts.photo(c, pid, size, sellerId);
+    live = await parts.photo(c, pid, size, sellerId, isOwner);
   } catch (e) {
     if (e instanceof No) throw e;
     console.log("[sell] %s", e && e.name ? e.name : "Error");

@@ -4,7 +4,7 @@
 // everything again anyway. Photos go up one at a time and live in a private bucket, never in the database:
 // the row says whose a photo is and which part it is on (none, until the part is sent), the bucket holds
 // <id>/big and <id>/small, and only this file opens them.
-import { No, b64, calmPhoto, dbKey, forgetPhotos, open, shownPhone } from "./accounts.js";
+import { No, b64, calmPhoto, dbKey, forgetPhotos, isOwner, open, shownPhone } from "./accounts.js";
 
 export const CATS = ["Engines", "Transmissions", "Body panels", "Lights", "Electrical", "Interior", "Wheels & tires", "Suspension & brakes", "Cooling & A/C"];
 export const COUNTIES = ["Harris", "Brazoria", "Chambers", "Fort Bend", "Galveston", "Liberty", "Montgomery", "Waller"];
@@ -19,6 +19,10 @@ export const TABLES = [
   "CREATE INDEX IF NOT EXISTS parts_seller ON parts (seller, made DESC)",
   "CREATE INDEX IF NOT EXISTS part_photos_part ON part_photos (part, pos)",
   "CREATE INDEX IF NOT EXISTS part_photos_seller ON part_photos (seller, made)",
+  // turn goes up and sent moves to now each time the seller saves the part, so the owner can never
+  // approve a version they did not look at.
+  "ALTER TABLE parts ADD COLUMN IF NOT EXISTS turn integer NOT NULL DEFAULT 1",
+  "ALTER TABLE parts ADD COLUMN IF NOT EXISTS sent timestamptz NOT NULL DEFAULT now()",
 ];
 
 const ready = new Map(); // hashed database address -> true once the tables are made; never a promise
@@ -90,7 +94,7 @@ async function shown(ctx, seller) {
     }
   }
   return {
-    name: seller.name, email: seller.email, phone: shownPhone(seller.phone),
+    name: seller.name, email: seller.email, phone: shownPhone(seller.phone), owner: isOwner(seller.owner),
     parts: rows.map((r) => ({
       id: r.id, title: r.title, category: r.category, make: r.make, model: r.model,
       from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
@@ -129,7 +133,8 @@ export async function save(ctx, seller, d) {
                     ${part.from}, ${part.to}, ${part.price}, ${part.county}, ${part.note}) ON CONFLICT DO NOTHING`
         : sql`UPDATE parts SET title = ${part.title}, category = ${part.category}, make = ${part.make}, model = ${part.model},
               from_year = ${part.from}, to_year = ${part.to}, price = ${part.price}, county = ${part.county}, note = ${part.note},
-              state = 'waiting', said = '' WHERE id = ${pid} AND seller = ${seller.id} AND state <> 'sold'`,
+              state = 'waiting', said = '', turn = turn + 1, sent = now()
+              WHERE id = ${pid} AND seller = ${seller.id} AND state <> 'sold'`,
       sql`SELECT 1/(CASE WHEN EXISTS (SELECT 1 FROM parts WHERE id = ${pid} AND seller = ${seller.id} AND state = 'waiting'
             AND title = ${part.title} AND price = ${part.price}) THEN 1 ELSE 0 END) AS ok`,
       sql`DELETE FROM part_photos WHERE part = ${pid}
@@ -214,15 +219,70 @@ export async function upload(ctx, seller, form) {
   return { id };
 }
 
-export async function photo(ctx, pid, size, sellerId) {
+export async function photo(ctx, pid, size, sellerId, owner = false) {
   // Whether this photo may open, and for whom. While a part is not live, only its seller may open its
-  // photos; a photo not yet on a part is its seller's only. The file itself is streamed by the caller.
+  // photos, and the owner may open every photo that is on a part; a photo not yet on a part is its
+  // seller's only, the owner's included. The file itself is streamed by the caller.
   if (!["small", "big"].includes(size) || typeof pid !== "string" || !pid) throw new No(404, "That photo is gone");
   const sql = await tables(ctx);
-  const row = (await sql`SELECT ph.seller, pa.state FROM part_photos ph LEFT JOIN parts pa ON pa.id = ph.part
+  const row = (await sql`SELECT ph.seller, ph.part, pa.state FROM part_photos ph LEFT JOIN parts pa ON pa.id = ph.part
     WHERE ph.id = ${pid}`)[0];
-  if (!row || (row.state !== "live" && row.seller !== sellerId)) throw new No(404, "That photo is gone");
+  if (!row || (row.state !== "live" && row.seller !== sellerId && !(owner && row.part))) {
+    throw new No(404, "That photo is gone");
+  }
   return row.state === "live";
+}
+
+// ---- the owner's desk: approve, turn down, take down. The caller has already checked the owner.
+const CHANGED = "The seller changed it. Look again";
+async function deskRows(ctx, state, order) {
+  const sql = await tables(ctx);
+  const rows = await sql.query(
+    `SELECT p.id, p.turn, p.title, p.category, p.make, p.model, p.from_year, p.to_year, p.price,
+       p.county, p.note, (extract(epoch from p.sent) * 1000)::bigint AS sent_ms, s.name AS seller, s.phone, s.email
+     FROM parts p JOIN sellers s ON s.id = p.seller
+     WHERE p.state = $1 ORDER BY p.sent ${order}, p.id ${order} LIMIT 89`, [state]);
+  const pics = {};
+  if (rows.length) {
+    const ids = JSON.stringify(rows.map((r) => r.id));
+    for (const x of await sql`SELECT id, part FROM part_photos
+        WHERE part IN (SELECT value FROM jsonb_array_elements_text(${ids}::jsonb)) ORDER BY pos`) {
+      (pics[x.part] ||= []).push({ id: x.id, big: `/photo/${x.id}/big` });
+    }
+  }
+  return rows.map((r) => ({
+    id: r.id, turn: Number(r.turn), title: r.title, category: r.category, make: r.make, model: r.model,
+    from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
+    note: r.note, sent: new Date(Number(r.sent_ms)).toISOString(),
+    seller: r.seller, phone: shownPhone(r.phone), email: r.email, photos: pics[r.id] || [],
+  }));
+}
+export async function desk(ctx) {
+  // Waiting oldest first, live newest first, at most 89 of each.
+  return { waiting: await deskRows(ctx, "waiting", "ASC"), live: await deskRows(ctx, "live", "DESC") };
+}
+async function deskAct(ctx, d, update) {
+  const pid = d && typeof d.id === "string" ? d.id : "";
+  const turn = d && Number.isInteger(d.turn) ? d.turn : -1;
+  const sql = await tables(ctx);
+  const rows = await update(sql, pid, turn);
+  if (!rows.length) {
+    const was = pid ? (await sql`SELECT id FROM parts WHERE id = ${pid}`)[0] : null;
+    if (!was) throw new No(404, "That part is gone");
+    throw new No(409, CHANGED); // changed since the look, or in another state: look again either way
+  }
+  return desk(ctx);
+}
+export const deskLive = (ctx, d) => deskAct(ctx, d, (sql, pid, turn) =>
+  // The turn is checked in the UPDATE itself, so nobody can swap a part between the look and the tap.
+  sql`UPDATE parts SET state = 'live', said = ''
+      WHERE id = ${pid} AND turn = ${turn} AND state = 'waiting' RETURNING id`);
+export async function deskNo(ctx, d) {
+  const said = d && typeof d.said === "string" ? d.said.trim() : "";
+  if (!(1 <= said.length && said.length <= 144)) throw new No(400, "Say why, in 144 characters or less");
+  return deskAct(ctx, d, (sql, pid, turn) =>
+    sql`UPDATE parts SET state = 'no', said = ${said}
+        WHERE id = ${pid} AND turn = ${turn} AND state IN ('waiting', 'live') RETURNING id`);
 }
 
 // ---- finding a part: open to everybody, live parts only, no login and no cookie read

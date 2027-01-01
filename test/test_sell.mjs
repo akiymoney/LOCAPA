@@ -580,6 +580,135 @@ let theirs;
   await sql("DELETE FROM parts WHERE id LIKE 'bulk%'");
 }
 
+// ---- the studio doors, and the owner's desk
+{
+  const rawStudio = (headers, body) => fetch(one.base + "/api/sell/studio", {
+    method: "POST", headers: { "Content-Type": "image/jpeg", "CF-Connecting-IP": "10.7.7.7", ...headers }, body,
+  });
+  eq((await rawStudio({ Origin: one.base }, pic(1000))).status, 401, "studio: no login, body unread");
+  eq((await rawStudio({ Origin: "https://evil.example", Cookie: seller1.cookie }, pic(1000))).status, 403,
+    "studio: another page refused");
+  eq((await rawStudio({ Origin: one.base, Cookie: seller1.cookie }, pic(987 * 1024 + 1))).status, 413,
+    "studio: too big");
+
+  // joining with owner:true in it does not make an owner
+  const start = await req(one.base, "/api/sell/join/start",
+    { body: { name: "Desk Shop", email: "desk@shop.example", phone: "7135550112", owner: true } });
+  const deskPhone = await Phone.ec();
+  const joined = await req(one.base, "/api/sell/join",
+    { body: { ...deskPhone.make(start.json, one.base), owner: true } });
+  eq([joined.status, joined.json.owner], [200, false], "owner:true at joining makes no owner");
+  const deskSeller = { cookie: cookieOf(joined) };
+  eq((await req(one.base, "/api/sell/me", { cookie: deskSeller.cookie })).json.owner, false);
+  // not logged in: 401 on all three; a normal seller: 404 on all three, as if the desk did not exist
+  for (const [path, body] of [["/api/desk", undefined], ["/api/desk/live", { id: "x", turn: 1 }],
+                              ["/api/desk/no", { id: "x", turn: 1, said: "No" }]]) {
+    eq((await req(one.base, path, { body })).status, 401, "desk without a login: " + path);
+    eq((await req(one.base, path, { body, cookie: deskSeller.cookie })).status, 404, "desk for a seller: " + path);
+  }
+  const mkPart = async (title) => {
+    const ph = await uploadId(one.base, deskSeller.cookie);
+    const r = await req(one.base, "/api/sell/part", { body: partBody([ph], { title }), cookie: deskSeller.cookie });
+    eq(r.status, 200, "desk part made");
+    return r.json.parts.find((p) => p.title === title);
+  };
+  const a = await mkPart("Deskalpha"), b = await mkPart("Deskbravo");
+  await sql("UPDATE parts SET sent = now() - interval '2 hours', said = 'old reason' WHERE id = $1", [a.id]);
+  await sql("UPDATE parts SET sent = now() - interval '1 hour' WHERE id = $1", [b.id]);
+  await sql("UPDATE parts SET sent = now() - interval '5 hours' WHERE state = 'live' AND title = 'Alternator'");
+  await sql("UPDATE parts SET sent = now() - interval '4 hours' WHERE state = 'live' AND title = 'Headlight'");
+  eq((await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 1 }, cookie: deskSeller.cookie })).status, 404,
+    "a seller cannot approve their own part");
+  eq((await req(one.base, "/api/sell/me", { cookie: seller1.cookie })).json.owner, false, "not owner yet");
+  eq((await req(one.base, "/api/desk", { cookie: seller1.cookie })).status, 404, "desk shut before the switch");
+  // the only way to become owner: switched on by hand in the database
+  await sql("UPDATE sellers SET owner = true WHERE email = 'one@shop.example'");
+  eq((await req(one.base, "/api/sell/me", { cookie: seller1.cookie })).json.owner, true, "owner after the switch");
+  const desk = await req(one.base, "/api/desk", { cookie: seller1.cookie });
+  eq(desk.status, 200, "the owner opens the desk");
+  eq(desk.headers.get("cache-control"), "no-store", "desk answers are never kept");
+  eq(desk.json.waiting.slice(0, 2).map((p) => p.id), [a.id, b.id], "waiting, oldest first");
+  eq(desk.json.live.map((p) => p.title), ["Headlight", "Alternator"], "live, newest first");
+  const da = desk.json.waiting[0];
+  eq([da.turn, da.seller, da.phone, da.email], [1, "Desk Shop", "(713) 555-0112", "desk@shop.example"]);
+  eq(da.photos, [{ id: a.photos[0].id, big: a.photos[0].big }], "desk photos are the big ones");
+  ok(!Number.isNaN(Date.parse(da.sent)), "desk sent is a time: "+JSON.stringify(da.sent));
+  // the owner may open every photo on a part, and no loose photo of somebody else's
+  const ownPhoto = await req(one.base, a.photos[0].big, { cookie: seller1.cookie });
+  eq([ownPhoto.status, ownPhoto.headers.get("cache-control")], [200, "private, no-store"], "owner opens a waiting photo");
+  eq((await req(one.base, a.photos[0].big)).status, 404, "waiting photo still shut to everybody else");
+  const loose = await uploadId(one.base, deskSeller.cookie);
+  eq((await req(one.base, `/photo/${loose}/big`, { cookie: seller1.cookie })).status, 404,
+    "a loose photo is its seller's only, owner included");
+  // the turn, a gone part, the reason, and the origin are all checked
+  const wrong = await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 99 }, cookie: seller1.cookie });
+  eq([wrong.status, wrong.json.detail], [409, "The seller changed it. Look again"], "wrong turn refused");
+  const gone = await req(one.base, "/api/desk/live", { body: { id: "nope", turn: 1 }, cookie: seller1.cookie });
+  eq([gone.status, gone.json.detail], [404, "That part is gone"]);
+  for (const said of ["", "x".repeat(145), 42]) {
+    eq((await req(one.base, "/api/desk/no", { body: { id: b.id, turn: 1, said }, cookie: seller1.cookie })).status,
+      400, "a reason of 1 to 144 characters");
+  }
+  eq((await req(one.base, "/api/desk/live",
+    { body: { id: a.id, turn: 1 }, cookie: seller1.cookie, origin: "https://evil.example" })).status, 403,
+    "desk from another page refused");
+  // approve: it appears in search, and the old reason is emptied
+  const approved = await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 1 }, cookie: seller1.cookie });
+  eq(approved.status, 200, "approve");
+  ok(approved.json.live.some((p) => p.id === a.id) && !approved.json.waiting.some((p) => p.id === a.id),
+    "approved part moves to live on the desk");
+  eq((await req(one.base, "/api/parts?q=deskalpha")).json.parts.map((p) => p.id), [a.id], "approved part is in search");
+  let mineNow = (await req(one.base, "/api/sell/me", { cookie: deskSeller.cookie })).json;
+  eq([mineNow.parts.find((p) => p.id === a.id).state, mineNow.parts.find((p) => p.id === a.id).said],
+    ["live", ""], "approve empties the reason");
+  // turn down: the seller sees the reason, and it is not in search
+  const why = "The photo does not show the part well. Add a clearer one";
+  eq((await req(one.base, "/api/desk/no", { body: { id: b.id, turn: 1, said: why }, cookie: seller1.cookie })).status, 200);
+  mineNow = (await req(one.base, "/api/sell/me", { cookie: deskSeller.cookie })).json;
+  eq([mineNow.parts.find((p) => p.id === b.id).state, mineNow.parts.find((p) => p.id === b.id).said],
+    ["no", why], "the seller sees why");
+  eq((await req(one.base, "/api/parts?q=deskbravo")).json.parts, [], "turned down is not in search");
+  // take a live part down the same way
+  eq((await req(one.base, "/api/desk/no",
+    { body: { id: a.id, turn: 1, said: "Taken down for a look" }, cookie: seller1.cookie })).status, 200, "take down");
+  eq((await req(one.base, "/api/parts?q=deskalpha")).json.parts, [], "taken down leaves search");
+  // the seller saves it again: the turn goes up, sent moves to now, owner:true in the call does nothing
+  await sql("UPDATE parts SET sent = now() - interval '3 days' WHERE id = $1", [a.id]);
+  const edited = await req(one.base, "/api/sell/part",
+    { body: partBody([a.photos[0].id], { id: a.id, title: "Deskalpha", owner: true }), cookie: deskSeller.cookie });
+  eq([edited.status, edited.json.owner], [200, false], "owner:true in a save makes no owner");
+  let deskNow = (await req(one.base, "/api/desk", { cookie: seller1.cookie })).json;
+  let daNow = deskNow.waiting.find((p) => p.id === a.id);
+  eq(daNow.turn, 2, "saving puts the turn up");
+  ok(Date.parse(daNow.sent) > Date.now() - 60000, "saving moves sent to now");
+  eq((await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 1 }, cookie: seller1.cookie })).status, 409,
+    "the old turn no longer approves");
+  // the seller changes it after the owner loaded the desk: the tap with the old turn is refused
+  await req(one.base, "/api/sell/part",
+    { body: partBody([a.photos[0].id], { id: a.id, title: "Deskalpha", price: 55 }), cookie: deskSeller.cookie });
+  const stale = await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 2 }, cookie: seller1.cookie });
+  eq([stale.status, stale.json.detail], [409, "The seller changed it. Look again"], "changed since the look");
+  eq((await req(one.base, "/api/parts?q=deskalpha")).json.parts, [], "still waiting after the refused tap");
+  eq((await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 3 }, cookie: seller1.cookie })).status, 200,
+    "the new turn approves");
+  // editing a live part: it waits again and leaves search
+  await req(one.base, "/api/sell/part",
+    { body: partBody([a.photos[0].id], { id: a.id, title: "Deskalpha", price: 56 }), cookie: deskSeller.cookie });
+  eq((await req(one.base, "/api/parts?q=deskalpha")).json.parts, [], "an edited live part leaves search");
+  deskNow = (await req(one.base, "/api/desk", { cookie: seller1.cookie })).json;
+  daNow = deskNow.waiting.find((p) => p.id === a.id);
+  eq(daNow.turn, 4, "editing live waits again, turn up");
+  eq((await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 4 }, cookie: seller1.cookie })).status, 200);
+  eq((await req(one.base, "/api/desk/live", { body: { id: a.id, turn: 4 }, cookie: seller1.cookie })).status, 409,
+    "already live: look again");
+  const soldRow = (await sql("SELECT id, turn FROM parts WHERE state = 'sold' LIMIT 1"))[0];
+  eq((await req(one.base, "/api/desk/no",
+    { body: { id: soldRow.id, turn: Number(soldRow.turn), said: "No" }, cookie: seller1.cookie })).status, 409,
+    "a sold part is in another state");
+  eq((await req(one.base, "/api/desk/no",
+    { body: { id: a.id, turn: 4, said: "Desk test done" }, cookie: seller1.cookie })).status, 200, "tidy up");
+}
+
 // without the secret, or without email, said plainly; the pages still work
 {
   const bare = await copy({ DATABASE_URL: proxy.url });
@@ -652,18 +781,111 @@ let theirs;
 }
 
 
+// the studio cut-out, with a stand-in for Cloudflare Images: the local simulator does not know
+// segment. Called in this process against the same real Postgres.
+{
+  const seen = [];
+  let failImages = false;
+  const images = {
+    input(stream) {
+      const rec = { bytes: 0, head: [], transform: null, output: null };
+      seen.push(rec);
+      return {
+        transform(opts) {
+          rec.transform = opts;
+          return {
+            async output(opts2) {
+              rec.output = opts2;
+              const buf = Buffer.from(await new Response(stream).arrayBuffer());
+              rec.bytes = buf.length;
+              rec.head = [...buf.subarray(0, 3)];
+              if (failImages) throw Object.assign(new Error("monthly limit"), { code: 9422 });
+              return { response: () => new Response(Buffer.from([0x52, 0x49, 0x46, 0x46]),
+                { headers: { "Content-Type": "image/webp" } }) };
+            },
+          };
+        },
+      };
+    },
+  };
+  const envStudio = { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret", PHOTOS: {}, IMAGES: images };
+  const callStudio = async ({ cookie, body, origin = "http://localhost", env = envStudio, headers = {}, duplex } = {}) => {
+    const h = { Origin: origin, "Content-Type": "image/jpeg", "CF-Connecting-IP": "10.8.8.9", ...headers };
+    if (cookie) h.Cookie = cookie;
+    const init = { method: "POST", headers: h, body };
+    if (duplex) init.duplex = duplex;
+    const r = await worker.fetch(new Request("http://localhost/api/sell/studio", init), env, { waitUntil() {} });
+    return { status: r.status, headers: r.headers, text: await r.text() };
+  };
+  const before = seen.length;
+  eq((await callStudio({ body: pic(1000) })).status, 401, "studio in-process: no login first");
+  eq((await callStudio({ cookie: seller1.cookie, body: pic(1000), origin: "https://evil.example" })).status, 403,
+    "studio in-process: another page refused");
+  eq(seen.length, before, "Images is not asked before the login and the origin");
+  const cut = await callStudio({ cookie: seller1.cookie, body: pic(1000) });
+  eq(cut.status, 200, "studio gives the cut-out");
+  eq(cut.headers.get("content-type"), "image/webp");
+  eq(cut.headers.get("cache-control"), "no-store", "the cut-out is never kept");
+  eq(seen.at(-1).transform, { segment: "foreground" }, "the background is taken away");
+  eq(seen.at(-1).output, { format: "image/webp" });
+  eq([seen.at(-1).bytes, seen.at(-1).head], [1000, [0xff, 0xd8, 0xff]], "the photo streams through as sent");
+  failImages = true;
+  eq((await callStudio({ cookie: seller1.cookie, body: pic(1000) })).status, 503,
+    "Images failing, monthly limit included: 503, the page uses the original");
+  failImages = false;
+  eq((await callStudio({ cookie: seller1.cookie, body: pic(1000),
+    env: { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret", PHOTOS: {} } })).status, 503,
+    "no Images binding: 503");
+  eq((await callStudio({ cookie: seller1.cookie, body: pic(10),
+    headers: { "Content-Length": String(987 * 1024 + 1) } })).status, 413, "too big by its length");
+  const streamed = new ReadableStream({
+    start(c) { c.enqueue(new Uint8Array(987 * 1024 + 1)); c.close(); },
+  });
+  eq((await callStudio({ cookie: seller1.cookie, body: streamed, duplex: "half" })).status, 413,
+    "too big with no length given: counted as it streams");
+  // 55 an hour per seller, counted like the photo uploads
+  const sellerRow = (await sql("SELECT id FROM sellers WHERE email = 'one@shop.example'"))[0];
+  const addr = createHmac("sha256", "test-secret").update("hit|seller|" + sellerRow.id).digest("hex");
+  await sql(`INSERT INTO seller_hits (what, addr, hour, n) VALUES ('studio', $1, $2, 55)
+             ON CONFLICT (what, addr, hour) DO UPDATE SET n = 55`, [addr, Math.floor(Date.now() / 3600000)]);
+  eq((await callStudio({ cookie: seller1.cookie, body: pic(1000) })).status, 429, "studio limit");
+  await sql("DELETE FROM seller_hits WHERE what = 'studio'");
+}
+
 // two first requests at the same moment on an empty database, and no database at all.
 // Called in this process against a second, empty Postgres; the proxy answers one at a time,
 // so this proves both work and the lock is taken, not that Postgres itself was raced.
 {
   const db2 = new PGlite();
   const proxy2 = await startProxy(db2);
+  // a database from before the desk: one real seller and one real part, with only the old columns
+  await db2.query(`CREATE TABLE sellers (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE,
+    phone text NOT NULL, round integer NOT NULL DEFAULT 1, made timestamptz NOT NULL DEFAULT now())`);
+  await db2.query(`CREATE TABLE parts (id text PRIMARY KEY, seller text NOT NULL REFERENCES sellers(id) ON DELETE CASCADE,
+    title text NOT NULL, category text NOT NULL, make text NOT NULL, model text NOT NULL, from_year integer NOT NULL,
+    to_year integer NOT NULL, price integer NOT NULL, county text NOT NULL, note text NOT NULL DEFAULT '',
+    state text NOT NULL DEFAULT 'waiting', said text NOT NULL DEFAULT '', made timestamptz NOT NULL DEFAULT now())`);
+  await db2.query("INSERT INTO sellers (id, name, email, phone) VALUES ($1, 'Old Shop', 'old@shop.example', '7135550113')",
+    ["a".repeat(32)]);
+  await db2.query(`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county)
+    VALUES ('oldpart', $1, 'Old part', 'Electrical', 'Ford', 'F-150', 2015, 2020, 89, 'Harris')`, ["a".repeat(32)]);
   try {
     const env2 = { DATABASE_URL: proxy2.url, PHOTOS: { async get() { return null; }, async delete() {} } };
     const call2 = (path) => worker.fetch(new Request("http://localhost" + path), env2, { waitUntil() {} });
     const [a, b] = await Promise.all([call2("/api/parts"), call2("/api/parts?q=alternator")]);
     eq([a.status, b.status], [200, 200], "two first requests on an empty database");
     eq((await a.json()).parts, [], "nothing live yet");
+    // the new columns landed on the old database, and the seller and the part are still there
+    const oldSeller = (await db2.query("SELECT name, owner FROM sellers WHERE email = 'old@shop.example'")).rows[0];
+    eq([oldSeller.name, oldSeller.owner], ["Old Shop", false], "old seller kept, not owner");
+    const oldPart = (await db2.query("SELECT title, turn, sent FROM parts WHERE id = 'oldpart'")).rows[0];
+    eq([oldPart.title, oldPart.turn, oldPart.sent !== null], ["Old part", 1, true], "old part kept, turn and sent added");
+    const oldMe = await worker.fetch(new Request("http://localhost/api/sell/me", {
+      headers: { Cookie: `${A.COOKIE}=${await A.note("test-secret", { id: "a".repeat(32), round: 1 })}` },
+    }), { ...env2, LOCAPA_SECRET: "test-secret" }, { waitUntil() {} });
+    eq(oldMe.status, 200, "old seller still logs in");
+    const oldMeJson = await oldMe.json();
+    eq([oldMeJson.owner, oldMeJson.parts.map((x) => x.title)], [false, ["Old part"]], "old seller's page, owner false");
     const none = (path) => worker.fetch(new Request("http://localhost" + path), {}, { waitUntil() {} });
     eq((await none("/api/parts")).status, 503, "no database: search answers 503");
     eq((await none("/api/part?id=x")).status, 503, "no database: part answers 503");
@@ -682,6 +904,9 @@ let theirs;
 {
   const wrangler = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
   ok(wrangler.includes('"bucket_name": "locapa-photos"') && wrangler.includes('"directory": "./public"'), "wrangler setup");
+  ok(wrangler.includes('"images"') && wrangler.includes('"binding": "IMAGES"'), "Images binding for the studio");
+  ok(readFileSync(join(ROOT, "public/desk.html"), "utf8").includes("/api/desk"), "desk page asks the Worker");
+  ok(readFileSync(join(ROOT, "public/sell.html"), "utf8").includes("/api/sell/studio"), "sell page asks for the studio");
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   eq(Object.keys(pkg.dependencies), ["@neondatabase/serverless"], "one dependency");
   for (const f of ["src/index.js", "src/accounts.js", "src/parts.js"]) {

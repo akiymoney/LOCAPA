@@ -157,7 +157,7 @@ a.cat{display:block}
 .pick small{color:var(--mut);font-size:max(13px,1.15cqw);padding-bottom:13px}
 @media(max-width:609px){.picks{grid-template-columns:repeat(2,1fr)}}
 /* a real part on the Featured tile: its photo, what it is and the price */
-#featured-photo{transition:opacity .5s}
+#featured-photo{object-fit:contain;background:#fff;transition:opacity .5s}
 #featured-label{position:absolute;z-index:3;left:5%;right:5%;bottom:21%;width:fit-content;max-width:90%;padding:3px 8px;border-radius:21px;background:rgba(255,255,255,.86);font-size:13px;line-height:21px;color:#10211e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card.has h2{padding:3px 8px;border-radius:21px;background:rgba(255,255,255,.86)}
 

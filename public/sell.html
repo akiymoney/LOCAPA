@@ -12,8 +12,10 @@ section{display:none}body[data-view=about] [data-screen=about],body[data-view=ne
 .acts{grid-column:1/-1;border-top:1px solid var(--edge)}
 .pics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:5px}.pic{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#0a1917}.pic img{width:100%;height:100%;object-fit:cover;display:block}
 .pic button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:none}.pic button::before{content:"×";display:grid;place-items:center;width:26px;height:26px;margin:auto;border-radius:50%;background:rgba(3,7,6,.8);font-size:21px;line-height:1}
-.pic i{position:absolute;left:5px;bottom:5px;padding:0 8px;border-radius:21px;background:rgba(3,7,6,.8);font:500 13px/21px var(--f-head)}
+.pic i{position:absolute;left:5px;top:5px;padding:0 8px;border-radius:21px;background:rgba(3,7,6,.8);font:500 13px/21px var(--f-head)}
+.pic .swap{top:auto;left:0;bottom:0;width:100%;height:34px;background:rgba(3,7,6,.8);font:500 13px var(--f-head);color:var(--color-2)}.pic .swap::before{content:none}.pic.busy img{opacity:.34}.pic.busy::after{content:"Cleaning…";position:absolute;inset:0;display:grid;place-items:center;font:500 13px var(--f-head);pointer-events:none}
 .add{position:relative;display:grid;place-items:center;aspect-ratio:1;margin:0;border:1px dashed var(--color-2);border-radius:8px;background:var(--tile);color:var(--color-2);font-size:13px;text-align:center;cursor:pointer}.add b{display:block;font-size:34px;font-weight:300;line-height:1}.add input{position:absolute;inset:0;min-height:0;margin:0;opacity:0;cursor:pointer}.add:focus-within{outline:2px solid var(--color-2);outline-offset:3px}
+#desk{display:block;line-height:44px;text-decoration:none}#desk+.text{margin-left:0}
 </style></head><body data-view="about">
 <div class="bar-top">
   <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
@@ -44,10 +46,10 @@ section{display:none}body[data-view=about] [data-screen=about],body[data-view=ne
 
 <section data-screen="me"><h1 tabindex="-1" id="who"></h1><p class="soft" id="as"></p>
   <button type="button" class="btn" id="post">Sell a part</button><p class="say" role="status"></p><div id="parts"></div>
-  <div class="foot"><button type="button" class="text" id="out">Log out</button><button type="button" class="text" id="del">Delete account</button></div></section>
+  <div class="foot"><a class="text" id="desk" href="/desk" hidden>Approve parts</a><button type="button" class="text" id="out">Log out</button><button type="button" class="text" id="del">Delete account</button></div></section>
 
 <section data-screen="part"><h1 tabindex="-1" id="phead"></h1>
-  <form id="partform" novalidate><p class="lab">Photos, up to 5</p><div class="pics" id="pics"><label class="add" id="add"><span><b>+</b>Add photo</span><input type="file" id="file" accept="image/*" multiple aria-label="Add photos"></label></div>
+  <form id="partform" novalidate><p class="lab">Photos, up to 5</p><p class="hint">We put each one on a clean white background.</p><div class="pics" id="pics"><label class="add" id="add"><span><b>+</b>Add photo</span><input type="file" id="file" accept="image/*" multiple aria-label="Add photos"></label></div>
   <label for="title">What is it?</label><input id="title" maxlength="55" placeholder="Alternator">
   <label for="cat">Category</label><select id="cat"></select>
   <label for="make">Fits which vehicle?</label><div class="two"><select id="make" aria-label="Make"></select><select id="model" aria-label="Model"></select></div>
@@ -119,7 +121,7 @@ async function home(){who=await ask('me');if(after==='part'){after='';paint();sh
 function mine_(g){if(g)who=g;paint();show('me')}
 const STATE={waiting:['We are looking at it','#ffd166'],live:['Live','var(--color-1)'],no:['Not listed','var(--color-4)'],sold:['Sold','var(--color-3)']};
 const fits=p=>(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
-function paint(){$('who').textContent=who.name;$('as').textContent=who.phone;
+function paint(){$('who').textContent=who.name;$('as').textContent=who.phone;$('desk').hidden=!who.owner;
  $('parts').replaceChildren(...(who.parts.length?who.parts.map(p=>{const s=STATE[p.state],st=make('span',{className:'st',textContent:s[0]});st.style.setProperty('--c',s[1]);
   return make('div',{className:'box mine'},make('img',{src:p.photos[0].small,alt:p.title}),make('div',{},make('b',{textContent:p.title+' · $'+p.price.toLocaleString('en-US')}),make('p',{textContent:fits(p)}),make('p',{textContent:p.county+' County'}),st,p.state==='no'&&p.said?make('p',{textContent:p.said}):null),
    make('div',{className:'acts'},p.state!=='sold'?text('Edit',()=>start(p)):null,p.state==='live'?text('Mark sold',()=>act('part/sold',p)):null,text('Remove',()=>confirm('Remove '+p.title+'?')&&act('part/delete',p))))}):[make('div',{className:'box'},make('b',{textContent:'No parts yet'}),make('p',{className:'hint',textContent:'Your first one takes about a minute.'}))]))}
@@ -131,18 +133,42 @@ $('out').onclick=()=>leave('out');$('del').onclick=()=>{if(confirm('Delete your 
 /* one part. Photos are made small here, before they leave the phone; that also removes where they were taken */
 function start(p){editing=p?p.id:'';pics=p?p.photos.map(x=>({id:x.id,see:x.small})):[];$('phead').textContent=p?'Edit your part':'Sell a part';$('send').textContent=p?'Send the change':'Send it in';
  for(const k of ['title','from','to','price','note'])$(k).value=p?p[k]:'';setCar(p?p.make:'',p?p.model:'');$('cat').value=p?p.category:'';$('county').value=p?p.county:who.parts[0]?who.parts[0].county:'';draw();show('part')}
-function draw(){for(const e of $('pics').querySelectorAll('.pic'))e.remove();$('add').before(...pics.map((p,n)=>{const x=make('button',{type:'button',onclick(){pics.splice(n,1);draw()}});x.setAttribute('aria-label','Remove photo '+(n+1));return make('div',{className:'pic'},make('img',{src:p.see,alt:'Photo '+(n+1)}),n?null:make('i',{textContent:'Cover'}),x)}));$('add').hidden=pics.length>=MOST}
-async function shrink(i,side,most){const s=Math.min(1,side/Math.max(i.naturalWidth,i.naturalHeight)),c=make('canvas',{width:Math.max(1,Math.round(i.naturalWidth*s)),height:Math.max(1,Math.round(i.naturalHeight*s))}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(i,0,0,c.width,c.height);
- let q=.8,d;do{d=await new Promise(f=>c.toBlob(f,'image/jpeg',q));if(!d)throw 0;q-=.1}while(d.size>most*1024&&q>.3);return d}
-/* photos go up one at a time. One that is up stays up, so trying again only sends the rest */
-async function upload(p){const f=new FormData();f.append('big',p.big,'big.jpg');f.append('small',p.small,'small.jpg');p.id=(await ask('photo',f)).id}
+function draw(){for(const e of $('pics').querySelectorAll('.pic'))e.remove();
+ $('add').before(...pics.map((p,n)=>{const x=make('button',{type:'button',onclick(){pics.splice(pics.indexOf(p),1);draw()}});x.setAttribute('aria-label','Remove photo '+(n+1));
+  const two=p.studio&&make('button',{type:'button',className:'swap',textContent:p.use==='studio'?'Use original':'Use studio',onclick(){p.use=p.use==='studio'?'own':'studio';p.id='';draw()}});
+  return make('div',{className:p.busy?'pic busy':'pic'},make('img',{src:p.see||p[p.use].see,alt:'Photo '+(n+1)}),n?null:make('i',{textContent:'Cover'}),x,two)}));$('add').hidden=pics.length>=MOST}
+const sheet=(w,h)=>make('canvas',{width:Math.max(1,Math.round(w)),height:Math.max(1,Math.round(h))});
+function size(i,side){const w=i.naturalWidth||i.width,h=i.naturalHeight||i.height,s=Math.min(1,side/Math.max(w,h)),c=sheet(w*s,h*s),x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(i,0,0,c.width,c.height);return c}
+async function jpeg(c,most){let q=.8,d;do{d=await new Promise(f=>c.toBlob(f,'image/jpeg',q));if(!d)throw 0;q-=.1}while(d.size>most*1024&&q>.3);return d}
+async function both(c){const small=await jpeg(size(c,377),55);return{big:await jpeg(size(c,987),377),small,see:URL.createObjectURL(small)}}
+const picture=async b=>{const u=URL.createObjectURL(b),i=new Image();try{i.src=u;await i.decode();return i}finally{URL.revokeObjectURL(u)}};
+
+/* the studio: Cloudflare takes the background away and never touches the part. Here the part goes in the middle of a white
+   square of 987, filling 89% of it, all of it equally brighter, with a shadow where it stands. Gives nothing if the cut looks wrong */
+async function studio(c){const r=await fetch('/api/sell/studio',{method:'POST',headers:{'Content-Type':'image/jpeg'},body:await jpeg(c,987)});if(!r.ok)return;
+ const cut=size(await picture(await r.blob()),1597),w=cut.width,h=cut.height,x=cut.getContext('2d'),all=x.getImageData(0,0,w,h),d=all.data,X=new Uint32Array(w),Y=new Uint32Array(h),low=new Int32Array(w).fill(-1),H=new Uint32Array(256);let n=0;
+ for(let y=0,k=0;y<h;y++)for(let i=0;i<w;i++,k+=4)if(d[k+3]>144){X[i]++;Y[y]++;low[i]=y;H[Math.max(d[k],d[k+1],d[k+2])]++;n++}
+ if(n<w*h*.01||n>w*h*.89)return;
+ const ends=A=>{let p=0,q=A.length-1;while(p<q&&A[p]<4)p++;while(q>p&&A[q]<4)q--;return[p,q+1]},[l,e]=ends(X),[t,b]=ends(Y);
+ let top=255,s=0;while(top>89&&(s+=H[top])<n*.01)top--;const L=Uint8ClampedArray.from({length:256},(_,v)=>255*Math.min(1,v/top)**.89);for(let k=0;k<d.length;k+=4){d[k]=L[d[k]];d[k+1]=L[d[k+1]];d[k+2]=L[d[k+2]]}x.putImageData(all,0,0);
+ const N=987,k=N*.89/Math.max(e-l,b-t),o=sheet(N,N),g=o.getContext('2d'),ox=N/2-(l+e)/2*k,oy=N/2-(t+b)/2*k;g.fillStyle='#fff';g.fillRect(0,0,N,N);
+ /* the shadow follows the lower edge only, so the part stands and does not float: one dark and close, one wide and faint */
+ for(const [blur,down,thick,dark] of [[13,3,8,.55],[55,13,34,.34]]){g.save();g.shadowColor='rgba(34,34,34,'+dark+')';g.shadowBlur=blur;g.shadowOffsetX=N*2;g.shadowOffsetY=down;g.beginPath();let on=false;
+  for(let i=l;i<e;i+=3){if(low[i]<t+(b-t)*.34)continue;const px=ox+i*k-N*2,py=oy+low[i]*k-thick/2;on?g.lineTo(px,py):g.moveTo(px,py);on=true}g.lineWidth=thick;g.lineCap=g.lineJoin='round';g.stroke();g.restore()}
+ g.imageSmoothingQuality='high';g.drawImage(cut,ox,oy,w*k,h*k);return both(o)}
+let line=Promise.resolve();
 $('file').onchange=async()=>{const all=[...$('file').files];$('file').value='';say('');for(const f of all){if(pics.length>=MOST){say('Five photos is the most');break}
-  const u=URL.createObjectURL(f),i=new Image();try{i.src=u;await i.decode();const small=await shrink(i,377,55),big=await shrink(i,987,377);pics.push({big,small,see:URL.createObjectURL(small)})}catch(e){say('Could not open '+f.name)}URL.revokeObjectURL(u);draw()}};
+  try{const i=size(await picture(f),1597),c=sheet(i.width,i.height),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0);
+   const p={own:await both(c),use:'own',busy:true};pics.push(p);
+   p.work=line=line.then(()=>pics.includes(p)&&studio(c)).catch(()=>{}).then(got=>{p.busy=false;c.width=1;if(got){p.studio=got;p.use='studio'}if(pics.includes(p))draw()})}catch(e){say('Could not open '+f.name)}draw()}};
+/* photos go up one at a time. One that is up stays up, so trying again only sends the rest */
+async function upload(p){const f=new FormData(),v=p[p.use];f.append('big',v.big,'big.jpg');f.append('small',v.small,'small.jpg');p.id=(await ask('photo',f)).id}
 $('partform').onsubmit=async e=>{e.preventDefault();const v=k=>$(k).value.trim(),year=k=>/^\d{4}$/.test(v(k))&&+v(k)>=1900&&+v(k)<=new Date().getFullYear()+2,[mk,md]=car(),cash=v('price').replace(/[$,\s]/g,'');if(year('from')&&!v('to'))$('to').value=v('from');
  const bad=!pics.length?['file','Add a photo first']:!v('title')?['title','What part is it?']:!v('cat')?['cat','Pick a category']:!mk?[$('make').value===OTHER?'make2':'make','Which make does it fit?']:!md?[$('model').value===OTHER?'model2':'model','Which model does it fit?']:!year('from')?['from','The first year it fits, like 2015']:!year('to')||+v('to')<+v('from')?['to','The last year it fits, like 2020']:!/^[1-9]\d{0,4}$/.test(cash)?['price','A price in whole dollars, please']:!v('county')?['county','Pick your county']:null;
  if(bad){say(bad[1]);$(bad[0]).focus();return}
  const b=$('send'),t=b.textContent;b.disabled=true;
- try{for(const [n,p] of pics.entries())if(!p.id){b.textContent='Photo '+(n+1)+' of '+pics.length;await upload(p)}
+ try{if(pics.some(p=>p.busy)){b.textContent='Cleaning the photos…';await Promise.all(pics.map(p=>p.work))}
+  for(const [n,p] of pics.entries())if(!p.id){b.textContent='Photo '+(n+1)+' of '+pics.length;await upload(p)}
   b.textContent='Sending…';mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:mk,model:md,from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),photos:pics.map(p=>p.id)}))}
  catch(x){if(x.status===401){after='part';unlock('open')}else say(x.message)}b.disabled=false;b.textContent=t};
 
