@@ -900,16 +900,349 @@ let theirs;
   eq(calls, [1000, 2], "photo keys go in groups of 1000");
 }
 
+
+// Capa: reading runs on the server with the person's own rights; writing never does. A writing tool
+// only becomes a card in acts, and the database is unchanged after /api/capa. Called in this process
+// with a stand-in AI that gives scripted answers, against the same real Postgres.
+{
+  const capaId = "c".repeat(32), otherId = "d".repeat(32), goneId = "f".repeat(32);
+  await sql(`INSERT INTO sellers (id, name, email, phone) VALUES
+    ($1, 'Capa Shop', 'capa@shop.example', '7135550120'),
+    ($2, 'Other Shop', 'other@shop.example', '7135550121')`, [capaId, otherId]);
+  const mk = async (id, seller, title, state, turn = 1, price = 89) => {
+    await sql(`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, note, state, turn)
+               VALUES ($1, $2, $3, 'Electrical', 'Ford', 'F-150', 2015, 2020, $4, 'Harris', 'A note.', $5, $6)`,
+              [id, seller, title, price, state, turn]);
+    await sql("INSERT INTO part_photos (id, seller, part, pos) VALUES ($1, $2, $3, 0)",
+              [id + "photo", seller, id]);
+  };
+  await mk("capalive", capaId, "Capawidget", "live");
+  await mk("capawait", capaId, "Capawaiting", "waiting", 3);
+  await mk("capasoldsoon", capaId, "Capasoldsoon", "live");
+  await mk("caparemove", capaId, "Caparemoving", "waiting");
+  await mk("capasold", capaId, "Capasold", "sold");
+  await mk("otherlive", otherId, "Otherwidget", "live", 2);
+  await mk("otherwait", otherId, "Otherwaiting", "waiting", 2);
+  await mk("ownerwait", otherId, "Ownerwaiting", "waiting", 4);
+  await mk("turndownme", otherId, "Turndownme", "waiting", 5);
+  const cookieFor = async (id) => `${A.COOKIE}=${await A.note("test-secret", { id, round: 1 })}`;
+  const capaCookie = await cookieFor(capaId), otherCookie = await cookieFor(otherId);
+
+  let tcN = 0;
+  const reply = (content = "", toolCalls) => ({ choices: [{ message: {
+    role: "assistant", content, ...(toolCalls ? { tool_calls: toolCalls } : {}),
+  } }] });
+  const tc = (name, args, asString = false) => ({
+    id: "call" + (++tcN), type: "function",
+    function: { name, arguments: asString ? JSON.stringify(args) : args },
+  });
+  let aiMain = [], aiMemory = [], aiCalls = [], aiFail = false;
+  const ai = { async run(model, opts) {
+    aiCalls.push({ model, opts });
+    if (aiFail) throw Object.assign(new Error("free day used up"), { name: "AiError" });
+    const isMemory = opts.temperature === 0;
+    const next = isMemory ? aiMemory.shift() : aiMain.shift();
+    if (next === undefined) return reply(isMemory ? '{"add":[],"drop":[]}' : "");
+    return typeof next === "function" ? next(opts) : next;
+  } };
+  const envCapa = { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret",
+                    PHOTOS: { async put() {}, async get() { return null; }, async delete() {} }, AI: ai };
+  let capaIp = 0;
+  const callCapa = async (path, { body, cookie, origin = "http://localhost", env = envCapa, ip } = {}) => {
+    const headers = { Origin: origin, "CF-Connecting-IP": ip || `10.9.${Math.floor(++capaIp / 250)}.${capaIp % 250}` };
+    if (cookie) headers.Cookie = cookie;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const r = await worker.fetch(new Request("http://localhost" + path, {
+      method: body !== undefined ? "POST" : "GET", headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }), env, { waitUntil() {} });
+    const textBody = await r.text();
+    let json = null; try { json = JSON.parse(textBody); } catch { /* not json */ }
+    return { status: r.status, json, headers: r.headers };
+  };
+  const script = (main, memory = []) => { aiMain = [...main]; aiMemory = [...memory]; aiCalls = []; };
+  const mainCalls = () => aiCalls.filter((c) => c.opts.temperature !== 0);
+  const toolNames = () => (mainCalls()[0].opts.tools || []).map((t) => t.function.name);
+  const toolResults = () => mainCalls().at(-1).opts.messages
+    .filter((m) => m.role === "tool").map((m) => JSON.parse(m.content));
+  const ask = (say, x = {}) => ({ say, talk: [], screen: [], photos: 0, see: [], memory: [], ...x });
+  const snapshot = async () => JSON.stringify([
+    await sql("SELECT id, seller, title, price, state, turn, said FROM parts ORDER BY id"),
+    await sql("SELECT id, email, owner FROM sellers ORDER BY id"),
+    await sql("SELECT seller, note FROM seller_notes ORDER BY id"),
+  ]);
+  const unchanged = async (what, run) => {
+    const before = await snapshot();
+    const r = await run();
+    eq(await snapshot(), before, "database unchanged after /api/capa: " + what);
+    return r;
+  };
+  await sql("DELETE FROM seller_hits WHERE what LIKE 'capa%'");
+
+  // who is asking
+  eq((await callCapa("/api/capa")).json, { name: null, owner: false, memory: [] }, "visitor hello");
+  eq((await callCapa("/api/capa", { cookie: "locapa_seller=old" })).json,
+     { name: null, owner: false, memory: [] }, "an old cookie means visitor, not 401");
+  const helloSeller = await callCapa("/api/capa", { cookie: capaCookie });
+  eq([helloSeller.json.name, helloSeller.json.owner, helloSeller.headers.get("cache-control")],
+     ["Capa Shop", false, "no-store"], "seller hello, never kept");
+  eq((await callCapa("/api/capa", { cookie: seller1.cookie })).json.owner, true, "owner hello");
+
+  // a visitor searches; impossible fields are ignored; the talk, screen and photos are cleaned
+  script([
+    reply("", [tc("find_parts", { q: "capawidget", category: "Bogus", county: "Nowhere", year: "soon" })]),
+    reply("**Found** #one"),
+  ], [reply('{"add":["Likes short answers"],"drop":[]}')]);
+  let r = await callCapa("/api/capa", { body: ask("alternator?", {
+    talk: [{ who: "me", text: "hi" }, { who: "did", text: "Sent in" },
+           { who: "capa", text: "ok" }, { who: "me", text: "again" }, { who: "bogus", text: "x" }],
+    screen: [{ id: "a".repeat(32), title: "Shown" }, { id: "nope", title: "Dropped" }],
+    photos: 1,
+    see: ["data:image/jpeg;base64,AAAA", "https://evil.example/x.jpg", "data:image/png;base64,AAAA"],
+    memory: ["Drives a Camry"],
+  }) });
+  eq(r.status, 200, "visitor search " + JSON.stringify(r.json));
+  eq(r.json.parts.map((p) => p.id), ["capalive"], "visitor search gives parts");
+  eq([r.json.parts[0].category, r.json.parts[0].photo], ["Electrical", "/photo/capalivephoto/small"]);
+  eq([r.json.name, r.json.say, r.json.acts], [null, "Found one", []], "markdown taken out");
+  eq(r.json.memory, ["Drives a Camry", "Likes short answers"], "a visitor's memory stays theirs");
+  eq(toolNames(), ["find_parts", "open_part", "text_seller"], "no seller or owner tools for a visitor");
+  {
+    const msgs = mainCalls()[0].opts.messages;
+    ok(msgs[0].content.includes("Drives a Camry") && msgs[0].content.includes("Shown")
+       && !msgs[0].content.includes("Dropped"), "memory and screen in the words, bad screen dropped");
+    eq(msgs.slice(1, 4).map((m) => [m.role, m.content]), [
+      ["user", "hi\n(I tapped the button. Done: Sent in)"], ["assistant", "ok"], ["user", "again"],
+    ], "talk roles, did in words, neighbours joined");
+    eq(msgs.find((m) => Array.isArray(m.content)).content.map((x) => x.type), ["text", "image_url"], "only a jpeg data photo is seen");
+    eq(toolResults()[0].parts[0].category, "Electrical", "the model gets the category");
+    ok(!("photo" in toolResults()[0].parts[0]), "the model gets no photo address from search");
+  }
+  // calling a tool this person was not given gives no act
+  script([
+    reply("", [tc("sell_part", { title: "X", category: "Electrical", make: "Ford", model: "F-150",
+                                 from: 2015, to: 2020, price: 10, county: "Harris" }),
+               tc("my_parts", {}), tc("desk", {}), tc("go_live", { id: "capawait" })]),
+    reply("Log in first"),
+  ]);
+  r = await unchanged("visitor writing tools", () =>
+    callCapa("/api/capa", { body: ask("sell this", { photos: 1 }) }));
+  eq([r.json.acts, toolResults().map((x) => x.error)],
+     [[], ["You cannot do that", "You cannot do that", "You cannot do that", "You cannot do that"]],
+     "a visitor calling seller and owner tools gets no act");
+
+  // open one part, and text its seller: a card, nothing sent
+  script([reply("", [tc("open_part", { id: "capalive" })]), reply("Here it is")]);
+  r = await callCapa("/api/capa", { body: ask("open it") });
+  eq(r.json.parts.map((p) => [p.id, p.photo]), [["capalive", "/photo/capalivephoto/small"]],
+     "open_part is also parts, as a card");
+  eq([toolResults()[0].photos, toolResults()[0].seller], [1, "Capa Shop"],
+     "open_part gives the number of photos, not their addresses");
+  ok(!JSON.stringify(toolResults()[0]).includes("/photo/"), "no photo addresses to the model");
+  script([reply("", [tc("text_seller", { id: "capalive", message: "Is this still there?" })]), reply("")]);
+  r = await unchanged("text_seller", () => callCapa("/api/capa", { body: ask("text them") }));
+  eq(r.json.acts, [{ do: "text_seller",
+    part: { title: "Capawidget", category: "Electrical", make: "Ford", model: "F-150",
+            from: 2015, to: 2020, price: 89, county: "Harris", note: "A note." },
+    seller: "Capa Shop", phone: "(713) 555-0120", message: "Is this still there?" }], "text_seller act");
+  eq(r.json.say, "It is ready below.", "empty words with an act");
+
+  // a seller's own parts, and every writing tool as a card only
+  script([reply("", [tc("my_parts", {})]), reply("Here they are")]);
+  r = await callCapa("/api/capa", { body: ask("my parts"), cookie: capaCookie });
+  ok(toolNames().includes("my_parts") && toolNames().includes("sell_part")
+     && !toolNames().includes("desk") && !toolNames().includes("go_live"), "seller tools, no owner tools");
+  {
+    const mine = toolResults()[0].parts;
+    ok(mine.some((p) => p.id === "capawait" && p.state === "waiting" && p.photos === 1),
+       "my_parts with states and photo counts");
+    ok(!mine.some((p) => p.id === "otherlive"), "my_parts is only their own");
+  }
+  const sellerAct = async (what, calls, body, cookie = capaCookie) => {
+    script([reply("", calls), reply("")]);
+    return unchanged(what, () => callCapa("/api/capa", { body, cookie }));
+  };
+  r = await sellerAct("sell_part", [tc("sell_part",
+    { title: "Mirror", category: "Body panels", make: "Honda", model: "Civic",
+      from: "2008", to: "2011", price: "60", county: "Harris" })], ask("sell", { photos: 2 }));
+  eq([r.json.acts[0].do, r.json.acts[0].part.price, r.json.acts[0].part.from, r.json.acts[0].part.note],
+     ["sell_part", 60, 2008, ""], "sell_part act, numbers as strings turned into numbers");
+  r = await sellerAct("sell_part no photo", [tc("sell_part",
+    { title: "Mirror", category: "Body panels", make: "Honda", model: "Civic",
+      from: 2008, to: 2011, price: 60, county: "Harris" })], ask("sell"));
+  eq([r.json.acts, toolResults()[0].error], [[], "Ask them to attach a photo first"],
+     "sell_part needs a photo attached");
+  r = await sellerAct("change_part", [tc("change_part", { id: "capawait", price: 55, photos: "add" }, true)],
+                      ask("cheaper, new photo", { photos: 1 }));
+  eq([r.json.acts[0].do, r.json.acts[0].part.price, r.json.acts[0].was.price, r.json.acts[0].photos,
+      r.json.acts[0].have], ["change_part", 55, 89, "add", [{ id: "capawaitphoto", small: "/photo/capawaitphoto/small" }]],
+     "change_part act, arguments as a string, was and have");
+  for (const [what, args, say] of [
+    ["no change", { id: "capawait", price: 89 }, "Nothing would change"],
+    ["sold", { id: "capasold", price: 5 }, "A sold part cannot be changed"],
+    ["another seller's", { id: "otherlive", price: 5 }, "That part is gone"],
+    ["bad field", { id: "capawait", price: 0 }, "A price in whole dollars, please"],
+  ]) {
+    r = await sellerAct("change_part " + what, [tc("change_part", args)], ask("change"));
+    eq([r.json.acts, toolResults()[0].error], [[], say], "change_part refused: " + what);
+  }
+  r = await sellerAct("mark_sold", [tc("mark_sold", { id: "capasoldsoon" })], ask("sold it"));
+  eq([r.json.acts[0].do, r.json.acts[0].id], ["mark_sold", "capasoldsoon"], "mark_sold act");
+  r = await sellerAct("mark_sold waiting", [tc("mark_sold", { id: "capawait" })], ask("sold it"));
+  eq([r.json.acts, toolResults()[0].error], [[], "Only a live part can be marked sold"]);
+  r = await sellerAct("remove another's", [tc("remove_part", { id: "otherlive" })], ask("remove"));
+  eq([r.json.acts, toolResults()[0].error], [[], "That part is gone"],
+     "a seller cannot get an act on another seller's part");
+  r = await sellerAct("remove_part", [tc("remove_part", { id: "caparemove" })], ask("remove"));
+  eq([r.json.acts[0].do, r.json.acts[0].id], ["remove_part", "caparemove"], "remove_part act");
+  r = await sellerAct("log_out", [tc("log_out", {})], ask("log out"));
+  eq(r.json.acts, [{ do: "log_out" }], "log_out act");
+  r = await sellerAct("delete_account", [tc("delete_account", {})], ask("delete me"));
+  eq(r.json.acts, [{ do: "delete_account" }], "delete_account act, account still there");
+  r = await sellerAct("owner tools for a seller",
+    [tc("go_live", { id: "capawait" }), tc("turn_down", { id: "capawait", said: "No" })], ask("approve"));
+  eq([r.json.acts, toolResults().map((x) => x.error)],
+     [[], ["You cannot do that", "You cannot do that"]],
+     "a seller who is not the owner cannot approve or turn down");
+  r = await sellerAct("six acts", Array.from({ length: 6 }, () => tc("log_out", {})), ask("out out out"));
+  eq([r.json.acts.length, toolResults().at(-1).error], [5, "That is enough for one message"],
+     "at most five acts a turn");
+
+  // the owner: the desk without emails, approve with its turn, turn down with a reason
+  script([reply("", [tc("desk", {})]), reply("Waiting below")]);
+  r = await callCapa("/api/capa", { body: ask("what is waiting?"), cookie: seller1.cookie });
+  ok(toolNames().includes("desk") && toolNames().includes("go_live"), "owner tools");
+  {
+    const d = toolResults()[0];
+    ok(d.waiting.length <= 21 && d.live.length <= 21, "desk at most 21 of each");
+    ok(d.waiting.some((p) => p.id === "ownerwait" && p.turn === 4 && p.photos === 1),
+       "desk waiting with turn and photo count");
+    ok(!JSON.stringify(d).includes("@shop.example"), "desk without emails");
+  }
+  r = await sellerAct("go_live", [tc("go_live", { id: "ownerwait" })], ask("approve it"), seller1.cookie);
+  eq([r.json.acts[0].do, r.json.acts[0].id, r.json.acts[0].turn], ["go_live", "ownerwait", 4],
+     "go_live carries the part's turn");
+  const goLive = r.json.acts[0];
+  // the seller edits it after the card was made: the tap with the old turn is refused, as before
+  const edited = await callCapa("/api/sell/part", {
+    body: partBody(["ownerwaitphoto"], { id: "ownerwait", title: "Ownerwaiting", price: 77 }),
+    cookie: otherCookie,
+  });
+  eq(edited.status, 200, "seller edits the waiting part");
+  eq((await callCapa("/api/desk/live", { body: { id: goLive.id, turn: goLive.turn }, cookie: seller1.cookie })).status,
+     409, "after an edit, tapping go_live gives the 409 that is already there");
+  r = await sellerAct("turn_down", [tc("turn_down", { id: "turndownme", said: "Photo is too dark" })],
+                      ask("turn it down"), seller1.cookie);
+  eq([r.json.acts[0].do, r.json.acts[0].turn, r.json.acts[0].said],
+     ["turn_down", 5, "Photo is too dark"], "turn_down act");
+  r = await sellerAct("take down live", [tc("turn_down", { id: "otherlive", said: "Taken down" })],
+                      ask("take it down"), seller1.cookie);
+  eq(r.json.acts[0].do, "turn_down", "a live part can be taken down");
+  r = await sellerAct("turn_down no reason", [tc("turn_down", { id: "turndownme", said: "x".repeat(145) })],
+                      ask("turn it down"), seller1.cookie);
+  eq([r.json.acts, toolResults()[0].error], [[], "Say why, in 144 characters or less"]);
+
+  // the loop stops at five model calls, and the fifth is sent no tools
+  script(Array.from({ length: 5 }, () => reply("", [tc("find_parts", { q: "capawidget" })])));
+  r = await callCapa("/api/capa", { body: ask("keep looking") });
+  eq([mainCalls().length, "tools" in mainCalls().at(-1).opts, "tools" in mainCalls()[0].opts],
+     [5, false, true], "at most five model calls, no tools on the fifth");
+  eq([r.json.say, r.json.parts.map((p) => p.id)],
+     ["Could you say that another way?", ["capalive"]], "empty words, no act, last search stands");
+
+  // memory: add, drop, no doubles in any case, a code fence, unreadable, the 35th note
+  await sql("DELETE FROM seller_notes WHERE seller = $1", [capaId]);
+  await sql("INSERT INTO seller_notes (seller, note) VALUES ($1, 'Drives a Camry'), ($1, 'Is in Katy')", [capaId]);
+  script([reply("Noted")],
+         [reply("```json\n{\"add\":[\"is in katy\",\"Wants only OEM parts\"],\"drop\":[1]}\n```")]);
+  r = await callCapa("/api/capa", { body: ask("I sold the Camry, only OEM please"), cookie: capaCookie });
+  eq(r.json.memory, ["Is in Katy", "Wants only OEM parts"],
+     "memory drop then add, no doubles in any case, code fence read");
+  eq((await callCapa("/api/capa", { cookie: capaCookie })).json.memory, r.json.memory,
+     "memory kept in the account");
+  script([reply("Still here")], [reply("sorry, no json here")]);
+  r = await callCapa("/api/capa", { body: ask("hello"), cookie: capaCookie });
+  eq(r.json.memory, ["Is in Katy", "Wants only OEM parts"], "unreadable memory answer keeps the memory");
+  script([reply("Hello")], [reply('{"add":[],"drop":[]}')]);
+  r = await callCapa("/api/capa", {
+    body: ask("hello again", { memory: ["Visitor note", "IS IN KATY"] }), cookie: capaCookie,
+  });
+  eq(r.json.memory, ["Is in Katy", "Wants only OEM parts", "Visitor note"],
+     "a visitor's notes join the account, no doubles");
+  await sql("DELETE FROM seller_notes WHERE seller = $1", [otherId]);
+  for (let i = 1; i <= 34; i++) {
+    await sql("INSERT INTO seller_notes (seller, note) VALUES ($1, $2)", [otherId, "Note " + i]);
+  }
+  script([reply("Noted")], [reply('{"add":["Newest note"],"drop":[]}')]);
+  r = await callCapa("/api/capa", { body: ask("remember this"), cookie: otherCookie });
+  eq([r.json.memory.length, r.json.memory[0], r.json.memory.at(-1)], [34, "Note 2", "Newest note"],
+     "the 35th note: the oldest goes first");
+  // forget one, forget all, and a visitor may not
+  r = await callCapa("/api/capa/forget", { body: { note: "Visitor note" }, cookie: capaCookie });
+  eq(r.json.memory, ["Is in Katy", "Wants only OEM parts"], "forget one exact note");
+  eq((await callCapa("/api/capa/forget", { body: { all: true } })).status, 401,
+     "forget needs a login");
+  r = await callCapa("/api/capa/forget", { body: { all: true }, cookie: capaCookie });
+  eq(r.json.memory, [], "forget all");
+  // gone with the account
+  await sql("INSERT INTO sellers (id, name, email, phone) VALUES ($1, 'Gone Shop', 'gone@shop.example', '7135550122')",
+            [goneId]);
+  await sql("INSERT INTO seller_notes (seller, note) VALUES ($1, 'Drives a Civic')", [goneId]);
+  eq((await callCapa("/api/sell/delete", { body: {}, cookie: await cookieFor(goneId) })).status, 200,
+     "delete the account");
+  eq((await sql("SELECT 1 AS x FROM seller_notes WHERE seller = $1", [goneId])).length, 0,
+     "notes gone with the account");
+
+  // limits and plain refusals
+  script([reply("hi")]);
+  eq((await callCapa("/api/capa", { body: ask("   ") })).status, 400, "say something first");
+  eq((await callCapa("/api/capa", { body: ask("x".repeat(611)) })).json.detail,
+     "Say something first", "say at most 610 characters");
+  eq((await callCapa("/api/capa", { body: ask("x".repeat(400000)) })).status, 413, "body at most 377 KB");
+  eq((await callCapa("/api/capa", { body: ask("hi"), origin: "https://evil.example" })).status, 403,
+     "another page refused");
+  aiFail = true;
+  script([reply("hi")]);
+  r = await callCapa("/api/capa", { body: ask("hi") });
+  eq([r.status, r.json.detail], [503, "Capa is resting. Search still works"], "model down: resting");
+  aiFail = false;
+  script([reply("hi")]);
+  r = await callCapa("/api/capa", {
+    body: ask("hi"),
+    env: { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret", PHOTOS: {} },
+  });
+  eq([r.status, r.json.detail], [503, "Capa is resting. Search still works"], "no AI binding: resting");
+  {
+    const hour = Math.floor(Date.now() / 3600000);
+    const visitorAddr = createHmac("sha256", "test-secret").update("hit|10.9.99.1").digest("hex");
+    await sql(`INSERT INTO seller_hits (what, addr, hour, n) VALUES ('capaVisitor', $1, $2, 21)
+               ON CONFLICT (what, addr, hour) DO UPDATE SET n = 21`, [visitorAddr, hour]);
+    script([reply("hi")]);
+    eq((await callCapa("/api/capa", { body: ask("hi"), ip: "10.9.99.1" })).status, 429,
+       "21 an hour per address for visitors");
+    const sellerAddr = createHmac("sha256", "test-secret").update("hit|seller|" + capaId).digest("hex");
+    await sql(`INSERT INTO seller_hits (what, addr, hour, n) VALUES ('capa', $1, $2, 89)
+               ON CONFLICT (what, addr, hour) DO UPDATE SET n = 89`, [sellerAddr, hour]);
+    script([reply("hi")]);
+    eq((await callCapa("/api/capa", { body: ask("hi"), cookie: capaCookie })).status, 429,
+       "89 an hour per seller");
+    await sql("DELETE FROM seller_hits WHERE what LIKE 'capa%'");
+  }
+}
+
 // the files it ships as
 {
   const wrangler = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
   ok(wrangler.includes('"bucket_name": "locapa-photos"') && wrangler.includes('"directory": "./public"'), "wrangler setup");
   ok(wrangler.includes('"images"') && wrangler.includes('"binding": "IMAGES"'), "Images binding for the studio");
+  ok(wrangler.includes('"ai"') && wrangler.includes('"binding": "AI"'), "AI binding for Capa");
+  ok(readFileSync(join(ROOT, "public/capa.html"), "utf8").includes("call('capa'"), "capa page asks the Worker");
+  ok(readFileSync(join(ROOT, "public/_headers"), "utf8").includes("/capa"), "capa page headers like sell");
   ok(readFileSync(join(ROOT, "public/desk.html"), "utf8").includes("/api/desk"), "desk page asks the Worker");
-  ok(readFileSync(join(ROOT, "public/sell.html"), "utf8").includes("/api/sell/studio"), "sell page asks for the studio");
+  ok(readFileSync(join(ROOT, "public/photos.js"), "utf8").includes("/api/sell/studio"), "photo work asks for the studio");
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   eq(Object.keys(pkg.dependencies), ["@neondatabase/serverless"], "one dependency");
-  for (const f of ["src/index.js", "src/accounts.js", "src/parts.js"]) {
+  for (const f of ["src/index.js", "src/accounts.js", "src/parts.js", "src/capa.js"]) {
     ok(!readFileSync(join(ROOT, f), "utf8").includes("console.log(\"[sell] %s\", e)"), f + " logs no error text");
   }
 }

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#f7f3ea">
+<title>Capa | LOCAPA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/look.css">
+<style>
+main{padding-bottom:233px}.pills{display:grid;gap:8px;justify-items:end}
+#talk{display:grid;gap:13px;margin-top:21px}#talk>p{max-width:89%;white-space:pre-line;overflow-wrap:anywhere}.me{justify-self:end;padding:8px 13px;border-radius:21px 21px 5px 21px;background:var(--color-2);color:#fff}.did{color:var(--mut);font-size:13px}.did::before{content:"✓ ";color:var(--color-2)}.bad{color:var(--warn)}
+.sent{display:flex;gap:5px;justify-content:flex-end}.sent img{width:89px;height:89px;object-fit:cover;border:1px solid var(--edge);border-radius:8px}
+.wait{display:flex;gap:5px;padding:8px 0}.wait i{width:8px;height:8px;border-radius:50%;background:var(--color-2);animation:b 1s infinite}.wait i:nth-child(2){animation-delay:.13s}.wait i:nth-child(3){animation-delay:.26s}@keyframes b{0%,60%,100%{opacity:.21}30%{opacity:1}}
+#talk .parts,#talk .box{margin:0}.parts{grid-template-columns:repeat(auto-fill,minmax(144px,1fr))}
+.act{display:grid;grid-template-columns:auto 1fr;gap:5px 13px}.act>.shots{display:flex;gap:5px}.act .shots img{width:89px;height:89px;object-fit:cover;border:1px solid var(--edge);border-radius:8px}.act b{display:block;font-family:var(--f-head);font-weight:500;line-height:1.3}.act p{font-size:13px;color:var(--mut);white-space:pre-line;overflow-wrap:anywhere}.act s{opacity:.72}.act .two,.act .say{grid-column:1/-1}.act .btn{margin:8px 0 0}.act .say:empty{display:none}.act .many{grid-column:1/-1;overflow-x:auto}.red{background:var(--color-4)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:21px}.chips button{min-height:44px;padding:0 13px;border:1px solid var(--edge);border-radius:21px;background:var(--pnl);font-size:13px}.chips button:hover{border-color:var(--color-2)}
+.ask{position:fixed;z-index:4;left:0;right:0;bottom:0;padding:21px 21px calc(13px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 21px)}.ask form,.ask .tray{max-width:568px;margin:auto}
+.ask form{display:flex;gap:5px;align-items:flex-end;padding:5px;border:1px solid var(--edge);border-radius:34px;background:#fff;box-shadow:0 8px 21px -13px var(--sh)}.ask form:focus-within{border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow)}
+.ask textarea{flex:1;height:44px;min-height:44px;max-height:144px;margin:0;padding:9px 5px;border:0;background:none;resize:none;box-shadow:none!important}.round{position:relative;flex:none;display:grid;place-items:center;width:44px;height:44px;margin:0;border:0;border-radius:50%;background:var(--tile);color:var(--color-2);font-size:26px;line-height:1}.round svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.round input{position:absolute;inset:0;min-height:0;margin:0;opacity:0;cursor:pointer}.round:focus-within{outline:2px solid var(--color-2)}#go{background:var(--color-2);color:#fff}#go:disabled{opacity:.34}
+.tray{display:flex;gap:5px;padding-bottom:8px}.tray div{position:relative;width:55px;height:55px;border:1px solid var(--edge);border-radius:8px;overflow:hidden;background:#fff}.tray img{width:100%;height:100%;object-fit:cover}.tray .busy img{opacity:.34}.tray button{position:absolute;inset:0;width:100%;border:0;background:none;color:#fff}.tray button::before{content:"×";position:absolute;top:3px;right:3px;width:21px;height:21px;border-radius:50%;background:rgba(16,33,30,.8);line-height:20px}
+#mem{width:min(100vw - 42px,377px);margin:auto;padding:21px;border:1px solid var(--edge);border-radius:13px;background:#fff;color:var(--ink)}#mem::backdrop{background:rgba(16,33,30,.34)}#mem h2{font-family:var(--f-head);font-weight:400;font-size:21px}#mem li{display:flex;align-items:center;justify-content:space-between;gap:13px;border-bottom:1px solid var(--edge)}#mem ul{margin-top:13px;padding:0;list-style:none}
+</style></head><body>
+<div class="bar-top">
+  <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
+  <div class="pills"><a class="nav" href="/">back</a><button type="button" class="nav" id="memo">memory</button><button type="button" class="nav" id="in" hidden>log in</button></div>
+</div>
+<main><h1>Capa</h1><p class="soft" id="hello">Tell me the vehicle and the part. I can find it, or list yours from a photo.</p>
+  <div id="talk" role="log" aria-live="polite"></div><div class="chips" id="chips"></div></main>
+<div class="ask"><div class="tray" id="tray" hidden></div><form id="form">
+  <label class="round" id="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg><input type="file" id="file" accept="image/*" multiple aria-label="Add photos"></label>
+  <textarea id="q" rows="1" maxlength="610" placeholder="Ask Capa" aria-label="Ask Capa" enterkeyhint="send"></textarea>
+  <button class="round" id="go" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></form></div>
+<dialog id="mem"><h2>What I remember</h2><ul id="notes"></ul><p class="hint" id="nothing">Nothing yet. Tell me what you drive, and I keep it in mind.</p><p class="say" role="status"></p>
+  <button type="button" class="text" id="clear">Clear this chat</button><button type="button" class="text" id="all">Forget everything</button><button type="button" class="btn" id="shut">Done</button></dialog>
+<script src="/photos.js"></script>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o||{});e.append(...k.filter(Boolean));return e};
+const MOST=5,KEEP=34,money=n=>'$'+n.toLocaleString('en-US'),fits=p=>(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
+let who=null,memory=[],talk=[],pics=[],busy=false,carry=[]; /* carry: a visitor's notes on their way into the account they logged in to */
+/* the chat stays on this device. So does the memory of a visitor who has no account; a seller's memory is in the account */
+const store=()=>{try{localStorage.capa=JSON.stringify({talk:talk.slice(-KEEP),memory:who?carry:memory})}catch(e){}};
+try{const s=JSON.parse(localStorage.capa||'{}');talk=s.talk||[];memory=s.memory||[]}catch(e){}
+async function call(u,d){let r;try{r=await fetch('/api/'+u,!d?{cache:'no-store'}:d instanceof FormData?{method:'POST',body:d}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})}catch(e){throw Error('No connection. Try again')}
+ const g=await r.json().catch(()=>({}));if(!r.ok){const e=Error(typeof g.detail==='string'?g.detail:'That did not work. Try again');e.status=r.status;throw e}return g}
+const ask=(u,d)=>call('sell/'+u,d); /* photos.js sends photos with it */
+
+/* what is on the page */
+const end=()=>scrollTo({top:document.body.scrollHeight,behavior:'smooth'}),card=p=>make('a',{className:'one',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title}),make('div',{},make('b',{textContent:money(p.price)}),make('span',{textContent:p.title}),make('small',{textContent:fits(p)}),make('small',{textContent:p.county+' County'})));
+const para=(w,t)=>make('p',{className:w,textContent:t});
+function put(m){$('talk').append(para(m.who,m.text));if(m.parts&&m.parts.length)$('talk').append(make('div',{className:'parts'},...m.parts.map(card)))}
+function say(w,text,parts){const m={who:w,text};if(parts&&parts.length)m.parts=parts;talk.push(m);store();put(m);chips()}
+function chips(){$('hello').hidden=!!talk.length;$('chips').replaceChildren(...(talk.length?[]:[...(who&&who.owner?['What is waiting for approval?']:[]),...(who?['Sell a part','How are my parts doing?']:['I want to sell a part']),'Find a part for my car']).map(t=>make('button',{type:'button',textContent:t,onclick(){send(t)}})))}
+function tray(){$('tray').hidden=!pics.length;$('add').hidden=pics.length>=MOST;$('tray').replaceChildren(...pics.map((p,n)=>{const x=make('button',{type:'button',onclick(){p.gone=true;pics.splice(pics.indexOf(p),1);tray()}});x.setAttribute('aria-label','Remove photo '+(n+1));return make('div',{className:p.busy?'busy':''},make('img',{src:p[p.use].see,alt:'Photo '+(n+1)}),x)}))}
+function notes(){$('notes').replaceChildren(...memory.map(t=>{const x=make('button',{type:'button',className:'text',textContent:'Forget',onclick(){forget({note:t})}});return make('li',{},make('span',{textContent:t}),x)}));$('nothing').hidden=!!memory.length;$('all').hidden=!memory.length}
+async function forget(d){$('mem').querySelector('.say').textContent='';try{if(who){carry=d.all?[]:carry.filter(t=>t!==d.note);memory=[...(await call('capa/forget',d)).memory,...carry]}else memory=d.all?[]:memory.filter(t=>t!==d.note);store();notes()}catch(e){$('mem').querySelector('.say').textContent=e.message}}
+
+/* one turn */
+const url=b=>new Promise(f=>{const r=new FileReader();r.onload=()=>f(r.result);r.readAsDataURL(b)});
+async function send(text){text=text.trim();if(busy||!text&&!pics.some(p=>!p.seen))return;busy=true;$('go').disabled=true;$('q').value='';grow();
+ const before=talk.slice(-13).map(m=>({who:m.who,text:m.text})),fresh=pics.filter(p=>!p.seen),shown=[...new Map(talk.slice(-8).flatMap(m=>m.parts||[]).map(p=>[p.id,{id:p.id,title:p.title}])).values()].slice(-8);
+ say('me',text||(fresh.length===1?'Here is a photo':'Here are photos'));if(fresh.length)$('talk').append(make('div',{className:'sent'},...fresh.map(p=>make('img',{src:p[p.use].see,alt:'Photo you sent'}))));
+ const dots=make('div',{className:'wait'},make('i'),make('i'),make('i'));dots.setAttribute('aria-label','Capa is thinking');$('talk').append(dots);end();
+ try{const g=await call('capa',{say:talk.at(-1).text,talk:before,screen:shown,photos:pics.length,see:await Promise.all(fresh.slice(0,3).map(p=>url(p.own.small))),memory:who?carry:memory});
+  for(const p of fresh)p.seen=true;dots.remove();if(!g.name&&who)await hello();memory=g.memory;if(g.name)carry=[];say('capa',g.say,g.parts);$('talk').append(...g.acts.map(act));store()}
+ catch(e){dots.remove();$('talk').append(para('bad',e.message));if(!$('q').value){$('q').value=text;grow()}talk.pop();store()}
+ busy=false;$('go').disabled=false;end()}
+
+/* what Capa got ready. Nothing happens until this button is tapped, and then it goes through the same door as the Sell page or the desk */
+const DO={sell_part:['Send it in','Sent in for approval'],change_part:['Send change','Change sent in for approval'],mark_sold:['Mark sold','Marked sold'],remove_part:['Remove it','Removed',1],go_live:['Go live','Live now'],turn_down:['Turn it down','Turned down',1],text_seller:['Open the text','Text opened'],log_out:['Log out','Logged out'],delete_account:['Delete my account','Account deleted',1]};
+const SHOW=[['title',v=>v],['price',money],['category',v=>v],['make',v=>v],['model',v=>v],['from',v=>'From '+v],['to',v=>'To '+v],['county',v=>v+' County'],['note',v=>v]];
+function act(a){const [go,did,red]=DO[a.do],p=a.part||{},news=a.do==='sell_part'||a.photos==='add'||a.photos==='replace',mine=news?pics.slice():[],shots=[...(a.photos==='replace'||a.do==='sell_part'?[]:(a.have||[]).map(x=>x.small)),...mine.map(x=>x[x.use].see)];
+ const box=make('div',{className:'box act'}),note=para('say',''),text=make('div'),name=p.title?p.title+(p.price?' · '+money(p.price):''):a.do==='log_out'?'Log out on this device':'Delete your account and all your parts';
+ text.append(make('b',{textContent:name}));
+ if(a.do==='change_part'){for(const [k,f] of SHOW)if(a.was[k]!==p[k]){const q=make('p');q.append(make('s',{textContent:a.was[k]===''?'no note':f(a.was[k])}),' → '+(p[k]===''?'no note':f(p[k])));text.append(q)}if(a.photos)text.append(make('p',{textContent:a.photos==='add'?'With your new photos':'Your new photos replace the old ones'}))}
+ else if(p.make&&a.do!=='text_seller')text.append(make('p',{textContent:fits(p)+'\n'+p.category+', '+p.county+' County'+(p.note?'\n'+p.note:'')}));
+ if(a.said)text.append(make('p',{textContent:'“'+a.said+'”'}));if(a.message)text.append(make('p',{textContent:'To '+a.seller+': “'+a.message+'”'}));if(a.do==='delete_account')text.append(make('p',{textContent:'This cannot be undone.'}));
+ if(shots.length)box.append(make('div',{className:'shots'+(shots.length>1?' many':'')},...shots.map(s=>make('img',{src:s,alt:p.title}))));if(shots.length!==1)text.style.gridColumn='1/-1';
+ const no=make('button',{type:'button',className:'btn line',textContent:'Not now',onclick(){box.remove()}}),yes=make(a.do==='text_seller'?'a':'button',{className:'btn'+(red?' red':''),textContent:go}),row=make('div',{className:'two'},no,yes);
+ if(a.do==='text_seller')yes.href='sms:+1'+a.phone.replace(/\D/g,'')+'?&body='+encodeURIComponent(a.message);else yes.type='button';
+ yes.onclick=async()=>{if(yes.disabled)return;yes.disabled=no.disabled=true;note.textContent='';
+  try{await run(a,mine,t=>{yes.textContent=t});row.remove();note.remove();if(news){pics=pics.filter(x=>!mine.includes(x));tray()}
+   if(a.do==='log_out'||a.do==='delete_account'){talk=[];memory=[];who=null;localStorage.removeItem('capa');location.replace('/capa');return}
+   say('did',(p.title?p.title+': ':'')+did);end()}
+  catch(e){if(e.status===401){note.textContent='You were logged out. Log in again, then ask me once more';hello()}else note.textContent=e.message}
+  yes.disabled=no.disabled=false;yes.textContent=go};
+ box.append(text,note,row);return box}
+async function run(a,mine,tell){const id={id:a.id};
+ if(a.do==='sell_part'||a.do==='change_part'){const p=a.part;if(mine.some(x=>x.busy)){tell('Cleaning…');await Promise.all(mine.map(x=>x.work))}
+  for(const [n,x] of mine.entries())if(!x.id){tell('Photo '+(n+1)+' of '+mine.length);await sendPhoto(x)}tell('Sending…');
+  const photos=[...(a.do==='sell_part'||a.photos==='replace'?[]:a.have.map(x=>x.id)),...mine.map(x=>x.id)];if(!photos.length)throw Error('Add a photo first');if(photos.length>MOST)throw Error('Five photos is the most');
+  return ask('part',{id:a.id||'',title:p.title,category:p.category,make:p.make,model:p.model,from:p.from,to:p.to,price:p.price,county:p.county,note:p.note,photos})}
+ if(a.do==='mark_sold')return ask('part/sold',id);if(a.do==='remove_part')return ask('part/delete',id);
+ if(a.do==='go_live')return call('desk/live',{...id,turn:a.turn});if(a.do==='turn_down')return call('desk/no',{...id,turn:a.turn,said:a.said});
+ if(a.do==='log_out')return ask('out',{});if(a.do==='delete_account')return ask('delete',{})}
+
+/* typing, photos, memory */
+const grow=()=>{const q=$('q');q.style.height='';q.style.height=Math.min(144,q.scrollHeight)+'px'};
+$('q').oninput=grow;$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send($('q').value)}};$('form').onsubmit=e=>{e.preventDefault();send($('q').value)};
+$('file').onchange=async()=>{const all=[...$('file').files];$('file').value='';for(const f of all){if(pics.length>=MOST)break;try{pics.push(await photo(f,tray))}catch(e){$('talk').append(para('bad','Could not open '+f.name))}tray()}$('q').focus()};
+$('memo').onclick=()=>{notes();$('mem').showModal()};$('shut').onclick=()=>$('mem').close();$('all').onclick=()=>confirm('Forget everything about you?')&&forget({all:true});
+$('clear').onclick=()=>{talk=[];store();$('talk').replaceChildren();chips();$('mem').close()};
+$('in').onclick=()=>{sessionStorage.capa='1';location.href='/sell'};
+async function hello(){const g=await call('capa').catch(()=>null);if(!g)return;who=g.name?{name:g.name,owner:g.owner}:null;if(who){if(!carry.length)carry=memory.filter(t=>!g.memory.includes(t));memory=[...g.memory,...carry]}store();$('in').hidden=!!who;chips()}
+talk.forEach(put);chips();
+hello().then(()=>{const q=new URLSearchParams(location.search).get('q');history.replaceState(null,'','/capa');if(talk.length)end();if(!q)return;if(document.referrer.startsWith(location.origin+'/'))send(q);else{$('q').value=q.slice(0,610);grow()}});
+</script></body></html>
