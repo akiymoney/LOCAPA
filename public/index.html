@@ -30,11 +30,11 @@ a{color:inherit;text-decoration:none}
 button{font:inherit}
 :focus-visible{outline:2px solid var(--color-2);outline-offset:2px}
 
-.page{position:relative;max-width:987px;margin:0 auto;container-type:inline-size}
+.page{--h:21px;--foot:97px;position:relative;max-width:987px;margin:0 auto;container-type:inline-size}
 
 /* ---------- HERO ---------- */
 /* the backdrop keeps its size; the cards come up over it, 21px below the headline: 84 + two lines + 21 */
-.hero{--h:21px;position:relative;height:66cqw;margin-bottom:calc(105px + 2.32*var(--h) - 66cqw);overflow:hidden}
+.hero{position:relative;height:66cqw;margin-bottom:calc(105px + 2.32*var(--h) - 66cqw);overflow:hidden}
 .hero::before{ /* studio backdrop placeholder – covered by assets/hero.jpg when present */
   content:"";position:absolute;inset:0;
   background:
@@ -61,7 +61,7 @@ button{font:inherit}
 h1{position:absolute;z-index:3;left:50%;transform:translateX(-50%);text-align:center;top:84px;width:100%;white-space:nowrap;font-family:var(--f-head);font-weight:300;font-size:var(--h);line-height:1.16;letter-spacing:-.025em}
 h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(--color-3));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-weight:400}
 
-@media(min-width:987px){.hero{--h:34px}}
+@media(min-width:987px){.page{--h:34px}}
 
 /* EXPLORE: hairline glass box with Tread corner brackets */
 .explore{position:absolute;z-index:3;left:50%;top:54.5cqw;transform:translateX(-50%);color:var(--ink);cursor:pointer;
@@ -76,8 +76,11 @@ h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(
 .explore:hover::before,.explore:hover::after{width:1.6cqw;height:1.6cqw}
 
 /* ---------- BENTO GRID (same architecture) ---------- */
-.grid{--g:8px;position:relative;z-index:2;margin:0 5px;display:flex;gap:var(--g);align-items:flex-start}
+.grid{--g:8px;position:relative;z-index:2;margin:0 5px;display:flex;gap:var(--g);
+  /* on a screen taller than the page the tiles take the spare height, so the page ends at the bottom of the screen. --foot is the footer's height */
+  min-height:calc(100svh - 126px - 2.32*var(--h) - var(--foot))}
 .col{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--g)}
+.col>*{flex-grow:1}
 .pair{display:flex;gap:var(--g)}
 .pair .card{flex:1;min-width:0;aspect-ratio:271/388}
 .card.big{aspect-ratio:568/550}
@@ -240,7 +243,7 @@ document.querySelector('.explore').addEventListener('click',e=>{e.preventDefault
 fetch('/api/parts').then(r=>r.ok?r.json():{parts:[]}).catch(()=>({parts:[]})).then(({parts})=>{const P=parts.slice(0,6);
  if(!P.length){$('none').hidden=false;$('more').textContent='SELL A PART';$('more').href='/sell';return}
  $('picks').append(...P.map(p=>make('a',{className:'pick',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title,loading:'lazy'}),make('b',{textContent:p.title+' · $'+p.price.toLocaleString('en-US')}),make('small',{textContent:p.make+' '+p.model+', '+p.county}))));
- const im=$('featured-photo'),la=$('featured-label');let n=0;const put=()=>{im.src=P[n].photo;la.textContent='$'+P[n].price.toLocaleString('en-US')+' · '+P[n].title};
+ const im=$('featured-photo'),la=$('featured-label');let n=0;const put=()=>{im.src=P[n].photo.replace('/small','/big');la.textContent='$'+P[n].price.toLocaleString('en-US')+' · '+P[n].title};
  put();im.hidden=la.hidden=false;$('featured-art').hidden=true;im.closest('.card').classList.add('has');
  if(P.length>1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{if(document.hidden)return;im.style.opacity=0;setTimeout(()=>{n=(n+1)%P.length;put();im.style.opacity=1},500)},5000)});
 </script></body></html>
