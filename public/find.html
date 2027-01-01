@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050a09">
+<title>Find a part | LOCAPA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/look.css">
+<style>
+main{max-width:987px}
+.go{display:flex;gap:8px;margin-top:21px}.go input{flex:1;margin:0}.go .btn{width:auto;margin:0}
+details{margin-top:8px}summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--color-2);font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:8px}.filters>*{margin:0}
+#count{margin-top:13px;color:var(--mut)}
+</style></head><body>
+<div class="bar-top">
+  <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
+  <a class="nav" href="/sell">sell</a>
+</div>
+<main><h1>Find the part.<br><span class="grad">Close to home.</span></h1>
+  <form class="go" id="form"><input id="q" type="search" enterkeyhint="search" maxlength="89" placeholder="2016 F-150 alternator" aria-label="Search parts"><button class="btn">Search</button></form>
+  <details id="det"><summary id="sum">Filters</summary><div class="filters">
+    <select id="make" aria-label="Make"></select><select id="model" aria-label="Model"></select>
+    <input id="year" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Year">
+    <select id="category" aria-label="Category"></select><select id="county" aria-label="County"></select></div></details>
+  <p id="count" role="status"></p><div class="parts" id="parts"></div><button type="button" class="btn line" id="more" hidden>More parts</button>
+  <div id="none" hidden><button type="button" class="btn line" id="all">Show all parts</button><a class="btn" href="/sell">Sell a part</a></div>
+</main>
+<script src="/cars.js"></script>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e},KEYS=['make','model','year','category','county'];
+const fill=(id,first,all)=>$(id).replaceChildren(make('option',{value:'',textContent:first}),...all.map(v=>make('option',{value:v,textContent:v})));
+const models=()=>{const m=$('make').value;fill('model','Any model',CARS[m]||[]);$('model').disabled=!m};
+fill('make','Any make',Object.keys(CARS));fill('category','Any category',CATS.map(c=>c[1]));fill('county','Any county',COUNTIES);
+/* the address holds the search, so it can be shared and the back button works */
+function read(){const u=new URLSearchParams(location.search);$('q').value=u.get('q')||'';$('make').value=u.get('make')||'';models();for(const k of KEYS.slice(1))$(k).value=u.get(k)||''}
+function asked(){const u=new URLSearchParams();for(const k of ['q',...KEYS]){const v=$(k).value.trim();if(v)u.set(k,v)}return u}
+const fits=p=>(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
+let page=1,turn=0;
+async function load(next){const mine=++turn,u=asked(),n=KEYS.filter(k=>u.has(k)).length;page=next?page+1:1;if(page>1)u.set('page',page);$('sum').textContent=n?'Filters ('+n+')':'Filters';if(n&&!next)$('det').open=true;$('more').hidden=$('none').hidden=true;if(!next){$('parts').replaceChildren();$('count').textContent='Looking…'}
+ let g;try{const r=await fetch('/api/parts?'+u);if(!r.ok)throw 0;g=await r.json()}catch(e){if(mine!==turn)return;if(next)page--;$('count').textContent='That did not load. Try again';$('more').hidden=!next;return}if(mine!==turn)return;
+ $('parts').append(...g.parts.map(p=>make('a',{className:'one',href:'/part?id='+p.id},make('img',{src:p.photo,alt:p.title,loading:'lazy'}),make('div',{},make('b',{textContent:'$'+p.price.toLocaleString('en-US')}),make('span',{textContent:p.title}),make('small',{textContent:fits(p)}),make('small',{textContent:p.county+' County'})))));
+ const c=$('parts').children.length,any=[...u.keys()].some(k=>k!=='page');$('more').hidden=!g.more;$('none').hidden=!!c;$('all').hidden=!any;$('count').textContent=!c?(any?'Nothing like that yet.':'No parts are live yet. Yours could be the first.'):g.more?'':c===1?'1 part':c+' parts'}
+function go(){const u=asked().toString();if(u!==location.search.slice(1))history.pushState(null,'',u?'/find?'+u:'/find');load()}
+$('form').onsubmit=e=>{e.preventDefault();$('q').blur();go()};$('make').onchange=()=>{models();go()};for(const k of ['model','category','county'])$(k).onchange=go;
+$('year').oninput=()=>{if(/^(\d{4})?$/.test($('year').value))go()};$('more').onclick=()=>load(true);$('all').onclick=()=>{history.pushState(null,'','/find');read();load()};
+addEventListener('popstate',()=>{read();load()});read();load();
+</script></body></html>
