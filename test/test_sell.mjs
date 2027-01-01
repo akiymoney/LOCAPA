@@ -1,0 +1,592 @@
+// Sell: a phone made of code opens the door, a seller's parts stay theirs, and every rule is checked again
+// on the server. Ported from test_sell.py, plus the Worker-only checks: a question answered twice at the
+// same moment, a question made by one copy answered by another, malformed DER, another seller's photo, and
+// the bucket failing or being emptied.
+//
+// The Worker runs in Cloudflare's own local runtime (wrangler dev, two copies) against a real Postgres
+// (PGlite) reached through a stand-in for Neon's HTTP endpoint (test/neon-proxy.mjs). The bucket-failure
+// checks call the Worker in this process with a bucket that fails, because a local bucket will not.
+import assert from "node:assert";
+import { spawn } from "node:child_process";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { startProxy } from "./neon-proxy.mjs";
+import * as A from "../src/accounts.js";
+import * as P from "../src/parts.js";
+import * as mail from "../src/mail.js";
+import worker from "../src/index.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..");
+let checks = 0;
+const ok = (cond, what) => { checks++; assert.ok(cond, what); };
+const eq = (a, b, what) => { checks++; assert.deepStrictEqual(a, b, what); };
+
+const db = new PGlite();
+const proxy = await startProxy(db);
+const sql = async (q, params) => (await db.query(q, params)).rows;
+
+// ---- two copies of the Worker, one database, separate local buckets
+const copies = [];
+process.on('exit', () => { for (const c of copies) try { c.child.kill('SIGKILL'); } catch {} });
+async function copy(vars) {
+  const port = 19000 + Math.floor(Math.random() * 2000);
+  const persist = mkdtempSync(join(tmpdir(), "locapa-test-"));
+  const args = ["dev", "--local", "--port", String(port), "--persist-to", persist];
+  for (const [k, v] of Object.entries(vars)) args.push("--var", `${k}:${v}`);
+  const child = spawn(join(ROOT, "node_modules/.bin/wrangler"), args, {
+    cwd: ROOT,
+    env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS: "false", NO_COLOR: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  child.stdout.on("data", (d) => { log += d; });
+  child.stderr.on("data", (d) => { log += d; });
+  const base = `http://localhost:${port}`;
+  for (let i = 0; i < 120; i++) {
+    try { if ((await fetch(base + "/health")).ok) break; } catch { /* not up yet */ }
+    if (child.exitCode !== null) throw new Error("wrangler stopped:\n" + log);
+    await new Promise((r) => setTimeout(r, 500));
+    if (i === 119) throw new Error("wrangler never came up:\n" + log);
+  }
+  const made = { base, child, persist, log: () => log };
+  copies.push(made);
+  return made;
+}
+const full = { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret", EMAIL_KEY: "test", EMAIL_ACCOUNT: "test" };
+const one = await copy(full);
+const two = await copy(full); // a second running copy, as Cloudflare may run
+
+let ipN = 0;
+async function req(base, path, { method, body, form, cookie, origin, ip, headers = {} } = {}) {
+  const h = { "CF-Connecting-IP": ip || `10.0.${Math.floor(++ipN / 250)}.${ipN % 250}`, ...headers };
+  method = method || (body !== undefined || form ? "POST" : "GET");
+  if (method === "POST") h.Origin = origin === undefined ? base : origin;
+  if (origin === null) delete h.Origin;
+  if (cookie) h.Cookie = cookie;
+  let payload;
+  if (form) payload = form;
+  else if (body !== undefined) { h["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
+  const r = await fetch(base + path, { method, headers: h, body: payload });
+  const textBody = await r.text();
+  let json = null;
+  try { json = JSON.parse(textBody); } catch { /* a page or a photo */ }
+  return { status: r.status, json, text: textBody, headers: r.headers };
+}
+const cookieOf = (r) => (r.headers.get("set-cookie") || "").split(";")[0];
+
+// ---- a phone made of code
+const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
+class Phone {
+  static async ec() {
+    const p = new Phone();
+    p.pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    p.alg = { name: "ECDSA", hash: "SHA-256" };
+    return p.finish();
+  }
+  static async rsa() {
+    const p = new Phone();
+    p.pair = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true, ["sign", "verify"]);
+    p.alg = { name: "RSASSA-PKCS1-v1_5" };
+    return p.finish();
+  }
+  async finish() {
+    this.id = randomBytes(32);
+    this.user = Buffer.alloc(0);
+    this.pub = Buffer.from(await crypto.subtle.exportKey("spki", this.pair.publicKey));
+    return this;
+  }
+  say(kind, q, origin) {
+    return Buffer.from(JSON.stringify({ type: kind, challenge: q, origin, crossOrigin: false }));
+  }
+  state(flags = 5) {
+    const rp = createHash("sha256").update("localhost").digest();
+    const tail = Buffer.alloc(5); tail[0] = flags;
+    return Buffer.concat([rp, tail]);
+  }
+  make(o, origin) {
+    this.user = Buffer.from(o.user.id, "base64url");
+    const size = Buffer.alloc(2); size.writeUInt16BE(32);
+    return {
+      client: b64(this.say("webauthn.create", o.challenge, origin)),
+      auth: b64(Buffer.concat([this.state(0x45), Buffer.alloc(16), size, this.id, Buffer.from([0xa0])])),
+      pub: b64(this.pub),
+    };
+  }
+  async open(o, origin, sigOverride) {
+    const c = this.say("webauthn.get", o.challenge, origin), a = this.state();
+    const signed = Buffer.concat([a, createHash("sha256").update(c).digest()]);
+    let sig = Buffer.from(await crypto.subtle.sign(this.alg, this.pair.privateKey, signed));
+    if (this.alg.name === "ECDSA") { // Web Crypto gives raw numbers; a phone sends DER
+      const int = (b) => {
+        let v = b.subarray(b.findIndex((x) => x !== 0) === -1 ? 31 : b.findIndex((x) => x !== 0));
+        if (v[0] & 0x80) v = Buffer.concat([Buffer.from([0]), v]);
+        return Buffer.concat([Buffer.from([2, v.length]), v]);
+      };
+      const body = Buffer.concat([int(sig.subarray(0, 32)), int(sig.subarray(32))]);
+      sig = Buffer.concat([Buffer.from([0x30, body.length]), body]);
+    }
+    if (sigOverride) sig = sigOverride(sig);
+    return { id: b64(this.id), client: b64(c), auth: b64(a), sig: b64(sig), user: b64(this.user) };
+  }
+}
+async function joinSeller(base, email, name, phone, phoneObj) {
+  const start = await req(base, "/api/sell/join/start", { body: { name, email, phone } });
+  eq(start.status, 200, "join/start " + JSON.stringify(start.json));
+  const p = phoneObj || await Phone.ec();
+  const joined = await req(base, "/api/sell/join", { body: p.make(start.json, base) });
+  eq(joined.status, 200, "join " + JSON.stringify(joined.json));
+  return { phone: p, cookie: cookieOf(joined), shown: joined.json, start: start.json };
+}
+async function enter(base, phoneObj) {
+  const start = await req(base, "/api/sell/open/start", { body: {} });
+  eq(start.status, 200, "open/start");
+  return req(base, "/api/sell/open", { body: await phoneObj.open(start.json, base) });
+}
+const pic = (n = 100) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(n - 3, n % 251)]);
+async function upload(base, cookie, big = pic(1000), small = pic(200)) {
+  const form = new FormData();
+  form.append("big", new Blob([big], { type: "image/jpeg" }), "big.jpg");
+  form.append("small", new Blob([small], { type: "image/jpeg" }), "small.jpg");
+  return req(base, "/api/sell/photo", { form, cookie });
+}
+async function uploadId(base, cookie, big, small) {
+  const r = await upload(base, cookie, big, small);
+  eq(r.status, 200, "photo upload " + JSON.stringify(r.json));
+  return r.json.id;
+}
+const partBody = (photos, x = {}) => ({
+  id: "", title: "Alternator", category: "Electrical", make: "Ford", model: "F-150",
+  from: 2015, to: 2020, price: 89, county: "Harris", note: "Pulled from a running truck.", photos, ...x,
+});
+
+// ---- what may be typed
+for (const [d, say] of [
+  [{ name: "", email: "a@b.co", phone: "7135550100" }, "Your name or shop, please"],
+  [{ name: "x".repeat(56), email: "a@b.co", phone: "7135550100" }, "Your name or shop, please"],
+  [{ name: "A", email: "a@b", phone: "7135550100" }, "That email does not look right"],
+  [{ name: "A", email: "a@b.co", phone: "555-0100" }, "That phone number does not look right"],
+  [{ name: "A", email: "a@b.co", phone: "0135550100" }, "That phone number does not look right"],
+  [{ name: "A", email: "a@b.co", phone: "+44 20 7946 0958" }, "That phone number does not look right"],
+]) {
+  const r = await req(one.base, "/api/sell/join/start", { body: d });
+  eq([r.status, r.json.detail], [400, say], "typed rules");
+}
+{
+  const start = await req(one.base, "/api/sell/join/start",
+    { body: { name: " One   Shop ", email: " One@Shop.example ", phone: "+1 713.555.0100" } });
+  eq(start.json.rp, { id: "localhost", name: "LOCAPA" }, "rp from the request");
+  eq(start.json.user.displayName, "One Shop");
+  var phone1 = await Phone.ec();
+  // a question made by one running copy is accepted by another
+  const joined = await req(two.base, "/api/sell/join", { body: phone1.make(start.json, two.base) });
+  eq(joined.status, 200, "join on the other copy " + JSON.stringify(joined.json));
+  eq(joined.json.phone, "(713) 555-0100");
+  ok((joined.headers.get("set-cookie") || "").includes("HttpOnly"), "cookie no script can read");
+  ok(!(joined.headers.get("set-cookie") || "").includes("Secure"), "localhost cookie without Secure");
+  var seller1 = { phone: phone1, cookie: cookieOf(joined) };
+  const back = await enter(one.base, phone1);
+  eq(back.status, 200, "enter");
+  eq(back.json, joined.json, "same seller shown");
+}
+{
+  const r = await req(one.base, "/api/sell/join/start",
+    { body: { name: "Again", email: "one@shop.example", phone: "7135550101" } });
+  eq(r.status, 409, "email already has an account");
+  const stranger = await Phone.ec();
+  eq((await enter(one.base, stranger)).status, 404, "a phone nobody knows");
+  // the same phone cannot join twice, and the half-made account is taken back
+  const start = await req(one.base, "/api/sell/join/start",
+    { body: { name: "Copy", email: "copy@shop.example", phone: "7135550109" } });
+  const savedUser = phone1.user;
+  const again = await req(one.base, "/api/sell/join", { body: phone1.make(start.json, one.base) });
+  phone1.user = savedUser;
+  eq([again.status, again.json.detail], [409, "This phone already has an account. Log in"]);
+  eq((await sql("SELECT 1 AS x FROM sellers WHERE email = 'copy@shop.example'")).length, 0, "no half account left");
+}
+// signed notes, checked directly
+{
+  const m = { id: "a".repeat(32), round: 1 };
+  const note = await A.note("test-secret", m);
+  eq(await A.read("test-secret", note), [m.id, 1]);
+  eq(await A.read("other", note), null);
+  eq(await A.read("test-secret", "x"), null);
+  eq(A.shownPhone("7135550100"), "(713) 555-0100");
+}
+const seller2 = await joinSeller(one.base, "two@shop.example", "Two Shop", "8325550102");
+// an RSA phone too, and malformed signatures refused
+{
+  const rsa = await Phone.rsa();
+  const s3 = await joinSeller(one.base, "rsa@shop.example", "RSA Shop", "8325550103", rsa);
+  eq((await enter(one.base, rsa)).status, 200, "RS256 opens");
+  const start = await req(one.base, "/api/sell/open/start", { body: {} });
+  const bad = await req(one.base, "/api/sell/open", { body: await rsa.open(start.json, one.base, (s) => s.subarray(0, 100)) });
+  eq(bad.status, 403, "short RSA signature refused");
+  for (const spoil of [(s) => Buffer.from([0x30, 3, 2, 1, 0]), (s) => s.subarray(0, s.length - 3),
+                       (s) => Buffer.concat([s, Buffer.from([0])]), () => Buffer.alloc(64, 7)]) {
+    const st = await req(one.base, "/api/sell/open/start", { body: {} });
+    const r = await req(one.base, "/api/sell/open", { body: await phone1.open(st.json, one.base, spoil) });
+    eq([r.status, r.json.detail], [403, "That did not open. Try again"], "malformed DER refused");
+  }
+  // two requests with the same question at the same moment: only one gets in
+  const st = await req(one.base, "/api/sell/open/start", { body: {} });
+  const both = await Promise.all([
+    req(one.base, "/api/sell/open", { body: await phone1.open(st.json, one.base) }),
+    req(two.base, "/api/sell/open", { body: await phone1.open(st.json, two.base) }),
+  ]);
+  eq(both.map((r) => r.status).sort(), [200, 400], "same question twice, one in");
+  // a question of the wrong kind, and one whose time is up
+  const wrong = await req(one.base, "/api/sell/join", { body: phone1.make({ challenge: st.json.challenge, user: { id: b64(randomBytes(16)) } }, one.base) });
+  eq(wrong.status, 400, "question already spent");
+  const st2 = await req(one.base, "/api/sell/open/start", { body: {} });
+  await sql("UPDATE seller_asked SET till = 0 WHERE id = $1", [st2.json.challenge]);
+  const late = await req(one.base, "/api/sell/open", { body: await phone1.open(st2.json, one.base) });
+  eq([late.status, late.json.detail], [400, "That took too long. Try again"], "question too old");
+  // old questions and old counts are swept when a new question is made; addresses are kept only as an HMAC
+  await sql("INSERT INTO seller_asked (id, kind, data, till) VALUES ('old', 'open', '{}', 0)");
+  await sql("INSERT INTO seller_hits (what, addr, hour, n) VALUES ('start', 'old', 1, 1)");
+  await req(one.base, "/api/sell/open/start", { body: {}, ip: "203.0.113.9" });
+  eq((await sql("SELECT 1 AS x FROM seller_asked WHERE id = 'old'")).length, 0, "old questions swept");
+  eq((await sql("SELECT 1 AS x FROM seller_hits WHERE addr = 'old'")).length, 0, "old counts swept");
+  const hits = await sql("SELECT addr FROM seller_hits");
+  ok(hits.length && hits.every((h) => /^[0-9a-f]{64}$/.test(h.addr)), "addresses only as HMAC");
+  void s3;
+}
+
+// ---- parts: the happy road
+const id1a = await uploadId(one.base, seller1.cookie, pic(1000), pic(200));
+const id1b = await uploadId(one.base, seller1.cookie, pic(900), pic(190));
+let mine = (await req(one.base, "/api/sell/part", { body: partBody([id1a, id1b]), cookie: seller1.cookie })).json;
+eq(mine.name, "One Shop"); eq(mine.phone, "(713) 555-0100"); eq(mine.parts.length, 1);
+let p1 = mine.parts[0];
+eq(p1.state, "waiting"); eq(p1.from, 2015); eq(p1.photos.length, 2);
+eq(p1.photos[0].small, `/photo/${p1.photos[0].id}/small`);
+{
+  const r = await req(one.base, p1.photos[0].small, { cookie: seller1.cookie });
+  eq(r.status, 200, "own photo opens");
+  eq(r.headers.get("content-type"), "image/jpeg");
+  eq(r.headers.get("x-content-type-options"), "nosniff");
+  eq(r.headers.get("cache-control"), "private, no-store");
+  eq((await req(one.base, p1.photos[0].small)).status, 404, "not live: nobody else");
+  eq((await req(one.base, p1.photos[0].small, { cookie: seller2.cookie })).status, 404, "not live: not the other seller");
+  eq((await req(one.base, `/photo/${p1.photos[0].id}/huge`, { cookie: seller1.cookie })).status, 404, "no such size");
+  // a photo not yet on a part is its seller's only
+  const loose = await uploadId(one.base, seller1.cookie);
+  eq((await req(one.base, `/photo/${loose}/small`, { cookie: seller1.cookie })).status, 200, "loose photo is owner's");
+  eq((await req(one.base, `/photo/${loose}/small`, { cookie: seller2.cookie })).status, 404, "loose photo not other's");
+  eq((await req(one.base, `/photo/${loose}/small`)).status, 404, "loose photo not public");
+  // photos never used, older than a day, go on the next upload
+  await sql("UPDATE part_photos SET made = now() - interval '2 days' WHERE id = $1", [loose]);
+  await uploadId(one.base, seller1.cookie);
+  eq((await sql("SELECT 1 AS x FROM part_photos WHERE id = $1", [loose])).length, 0, "stale loose photo swept");
+  eq((await req(one.base, `/photo/${loose}/small`, { cookie: seller1.cookie })).status, 404, "swept photo gone");
+}
+await new Promise((r) => setTimeout(r, 20));
+{
+  const a = await uploadId(one.base, seller1.cookie), b = await uploadId(one.base, seller1.cookie);
+  mine = (await req(one.base, "/api/sell/part",
+    { body: partBody([a, b], { title: "Headlight", category: "Lights" }), cookie: seller1.cookie })).json;
+  eq(mine.parts.map((p) => p.title), ["Headlight", "Alternator"], "newest first");
+  const p2 = mine.parts[0];
+  const after = (await req(one.base, "/api/sell/part/delete", { body: { id: p2.id }, cookie: seller1.cookie })).json;
+  eq(after.parts.map((p) => p.title), ["Alternator"]);
+  eq((await req(one.base, p2.photos[0].big, { cookie: seller1.cookie })).status, 404, "its photos went with it");
+}
+
+// every rule, checked again on the server
+{
+  const year = new Date().getFullYear();
+  const some = await uploadId(one.base, seller1.cookie);
+  const bads = [
+    partBody([some], { title: "" }), partBody([some], { title: "x".repeat(56) }),
+    partBody([some], { category: "Engines " }), partBody([some], { category: "Wings" }),
+    partBody([some], { make: "" }), partBody([some], { make: "x".repeat(35) }),
+    partBody([some], { model: "" }), partBody([some], { model: "x".repeat(35) }),
+    partBody([some], { from: 1899 }), partBody([some], { from: year + 3 }), partBody([some], { to: year + 3 }),
+    partBody([some], { from: 2021, to: 2020 }), partBody([some], { from: "2015" }),
+    partBody([some], { price: 0 }), partBody([some], { price: 100000 }), partBody([some], { price: 89.5 }),
+    partBody([some], { price: true }), partBody([some], { county: "Travis" }),
+    partBody([some], { note: "x".repeat(234) }),
+    partBody([]), partBody([some, some, some, some, some, some]), partBody(["nope"]),
+    partBody([some, some]), partBody([42]), partBody("x"),
+  ];
+  for (const bad of bads) {
+    const r = await req(one.base, "/api/sell/part", { body: bad, cookie: seller1.cookie });
+    eq(r.status, 400, "bad part refused: " + JSON.stringify(bad).slice(0, 80));
+  }
+  const gone = await req(one.base, "/api/sell/part", { body: partBody(["nope"]), cookie: seller1.cookie });
+  eq(gone.json.detail, "That photo is gone. Add it again");
+  // photo uploads: sizes and kind
+  eq((await upload(one.base, seller1.cookie, pic(P.BIG + 1), pic())).status, 400, "big too big");
+  eq((await upload(one.base, seller1.cookie, pic(), pic(P.SMALL + 1))).status, 400, "small too big");
+  eq((await upload(one.base, seller1.cookie, Buffer.from("not a jpeg at all"), pic())).status, 400, "not a jpeg");
+  const form = new FormData();
+  form.append("big", new Blob([pic()]), "big.jpg");
+  eq((await req(one.base, "/api/sell/photo", { form, cookie: seller1.cookie })).status, 400, "small missing");
+  // login first, before the form is read
+  const junk = new FormData(); junk.append("big", "words");
+  eq((await req(one.base, "/api/sell/photo", { form: junk })).status, 401, "no login, form unread");
+  eq((await req(one.base, "/api/sell/photo", { form: junk, cookie: seller1.cookie })).status, 400, "logged in, form read");
+  // the whole request at most 500 KB
+  const huge = new FormData();
+  huge.append("big", new Blob([pic(490000)]), "big.jpg");
+  huge.append("small", new Blob([pic(20000)]), "small.jpg");
+  eq((await req(one.base, "/api/sell/photo", { form: huge, cookie: seller1.cookie })).status, 413, "form too big");
+  // boundaries, checked directly
+  const [edge] = P.checked(partBody(["x"], { title: "x".repeat(55), make: "x".repeat(34), note: "x".repeat(233), price: 99999, from: 1900, to: year + 2 }));
+  eq(edge.price, 99999);
+  for (const cat of P.CATS) P.checked(partBody(["x"], { category: cat }));
+  for (const county of P.COUNTIES) P.checked(partBody(["x"], { county }));
+  eq([P.CATS.length, P.COUNTIES.length], [9, 8]);
+  // 89 uploads an hour per seller
+  const sellerRow = (await sql("SELECT id FROM sellers WHERE email = 'one@shop.example'"))[0];
+  const addr = createHmac("sha256", "test-secret").update("hit|seller|" + sellerRow.id).digest("hex");
+  await sql(`INSERT INTO seller_hits (what, addr, hour, n) VALUES ('photo', $1, $2, 89)
+             ON CONFLICT (what, addr, hour) DO UPDATE SET n = 89`, [addr, Math.floor(Date.now() / 3600000)]);
+  eq((await upload(one.base, seller1.cookie)).status, 429, "photo limit");
+  await sql("DELETE FROM seller_hits WHERE what = 'photo'");
+}
+
+// one seller cannot see or change another's part, or use another's photo
+let theirs;
+{
+  const a = await uploadId(one.base, seller2.cookie);
+  theirs = (await req(one.base, "/api/sell/part",
+    { body: partBody([a], { title: "Transmission", category: "Transmissions" }), cookie: seller2.cookie })).json.parts[0];
+  const loose2 = await uploadId(one.base, seller2.cookie);
+  for (const [path, body] of [["/api/sell/part", partBody([id1a], { id: theirs.id })],
+                              ["/api/sell/part/sold", { id: theirs.id }],
+                              ["/api/sell/part/delete", { id: theirs.id }]]) {
+    eq((await req(one.base, path, { body, cookie: seller1.cookie })).status, 404, "other's part is not there");
+  }
+  const steal = await req(one.base, "/api/sell/part", { body: partBody([loose2], { id: p1.id }), cookie: seller1.cookie });
+  eq([steal.status, steal.json.detail], [400, "That photo is gone. Add it again"], "other's photo cannot be used");
+  const steal2 = await req(one.base, "/api/sell/part", { body: partBody([theirs.photos[0].id]), cookie: seller1.cookie });
+  eq(steal2.status, 400, "other's part photo cannot be used");
+  const meNow = (await req(one.base, "/api/sell/me", { cookie: seller1.cookie })).json;
+  eq(meNow.parts[0].title, "Alternator", "nothing changed");
+}
+
+// edit keeps, drops and reorders photos, and waits again
+{
+  await sql("UPDATE parts SET state = 'live', said = 'old reason' WHERE id = $1", [p1.id]);
+  const pub = await req(one.base, p1.photos[0].big);
+  eq(pub.status, 200, "live photos are public");
+  eq(pub.headers.get("cache-control"), "public, max-age=86400");
+  const keep = p1.photos[1].id, dropped = p1.photos[0].id;
+  const fresh = await uploadId(one.base, seller1.cookie, pic(800), pic(180));
+  mine = (await req(one.base, "/api/sell/part",
+    { body: partBody([keep, fresh], { id: p1.id, title: "Alternator, tested" }), cookie: seller1.cookie })).json;
+  p1 = mine.parts[0];
+  eq([p1.state, p1.said, p1.photos[0].id, p1.photos.length], ["waiting", "", keep, 2], "edit waits again");
+  eq((await req(one.base, `/photo/${dropped}/big`, { cookie: seller1.cookie })).status, 404, "dropped photo gone");
+  eq((await req(one.base, "/api/sell/part",
+    { body: partBody([keep, keep], { id: p1.id }), cookie: seller1.cookie })).status, 400, "no photo twice");
+  eq((await req(one.base, "/api/sell/part/sold", { body: { id: p1.id }, cookie: seller1.cookie })).status, 409,
+    "only a live part can be sold");
+  await sql("UPDATE parts SET state = 'live' WHERE id = $1", [p1.id]);
+  eq((await req(one.base, "/api/sell/part/sold", { body: { id: p1.id }, cookie: seller1.cookie })).json.parts[0].state, "sold");
+  eq((await req(one.base, "/api/sell/part",
+    { body: partBody([keep], { id: p1.id }), cookie: seller1.cookie })).status, 409, "a sold part cannot be edited");
+  eq((await req(one.base, "/api/sell/part/sold", { body: { id: p1.id }, cookie: seller1.cookie })).status, 409);
+}
+
+// the email link: once, and a lost phone is locked out
+{
+  const before = (await sql("SELECT count(*) AS n FROM seller_links WHERE kind = 'in'"))[0].n;
+  const nobody = await req(one.base, "/api/sell/link", { body: { email: "nobody@shop.example" } });
+  eq([nobody.status, nobody.json], [200, {}], "same answer either way");
+  eq(Number((await sql("SELECT count(*) AS n FROM seller_links WHERE kind = 'in'"))[0].n), Number(before), "no link for nobody");
+  const asked = await req(one.base, "/api/sell/link", { body: { email: "one@shop.example" } });
+  eq([asked.status, asked.json], [200, {}]);
+  eq(Number((await sql("SELECT count(*) AS n FROM seller_links WHERE kind = 'in'"))[0].n), Number(before) + 1, "link made");
+  // the letter itself, with the sending caught
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { sent.push([url, JSON.parse(opts.body)]); return new Response("{}", { status: 200 }); };
+  try {
+    const waits = [];
+    mail.link({ env: { EMAIL_KEY: "k", EMAIL_ACCOUNT: "acct" }, rp: "locapa.com",
+                origin: "https://www.locapa.com", waitUntil: (p) => waits.push(p) },
+              "one@shop.example", "tok", 13);
+    await Promise.all(waits);
+  } finally { globalThis.fetch = realFetch; }
+  eq(sent[0][1].from, { address: "hello@locapa.com", name: "LOCAPA" });
+  ok(sent[0][1].text.includes("Open my page: https://www.locapa.com/sell#in=tok"), "link in the letter");
+  ok(sent[0][1].html.includes("https://www.locapa.com/sell#in=tok"), "link in the dressed letter");
+  // a known link, planted as the emailed one would be stored: hashed, once, 13 minutes
+  const sellerRow = (await sql("SELECT id FROM sellers WHERE email = 'one@shop.example'"))[0];
+  const token = b64(randomBytes(32));
+  await sql("INSERT INTO seller_links (id, seller, kind, till) VALUES ($1, $2, 'in', $3)",
+    [createHash("sha256").update(token).digest("hex"), sellerRow.id, Math.floor(Date.now() / 1000) + 780]);
+  const back = await req(one.base, "/api/sell/link/open", { body: { link: token } });
+  eq(back.status, 200, "link opens");
+  ok(back.json.fresh, "fresh token given");
+  eq((await req(one.base, "/api/sell/link/open", { body: { link: token } })).status, 403, "never twice");
+  const oldCookie = seller1.cookie;
+  const lost = await req(one.base, "/api/sell/lost", { body: { fresh: back.json.fresh } });
+  eq(lost.status, 200, "lost phone locked out");
+  seller1.cookie = cookieOf(lost);
+  eq((await req(one.base, "/api/sell/me", { cookie: oldCookie })).status, 401, "every old login ends");
+  eq((await enter(one.base, phone1)).status, 404, "and the lost key with it");
+  const newPhone = await Phone.ec();
+  const addStart = await req(one.base, "/api/sell/add/start", { body: { fresh: back.json.fresh } });
+  eq(addStart.status, 200, "add/start");
+  const added = await req(one.base, "/api/sell/add",
+    { body: { ...newPhone.make(addStart.json, one.base), fresh: back.json.fresh } });
+  eq(added.status, 200, "new phone added " + JSON.stringify(added.json));
+  seller1 = { phone: newPhone, cookie: cookieOf(added) };
+  eq((await enter(one.base, newPhone)).status, 200, "new phone opens");
+}
+
+// tries are counted per address, and X-Forwarded-For cannot wash them away
+{
+  let last;
+  for (let i = 0; i < 9; i++) {
+    last = await req(one.base, "/api/sell/link", {
+      body: { email: `nobody${i}@shop.example` }, ip: "198.51.100.7",
+      headers: { "X-Forwarded-For": `203.0.113.${i}` },
+    });
+  }
+  eq(last.status, 429, "link limit holds despite X-Forwarded-For");
+}
+
+// the doors
+{
+  const home = await req(one.base, "/");
+  eq(home.status, 200, "homepage");
+  ok(home.text.includes("Take a photo, name your price. Buyers near you call or text."), "homepage sell words");
+  ok(home.text.includes('<a class="btn" href="/sell">'), "homepage sell link");
+  ok(!home.text.includes("Seller registration is coming soon."), "no coming soon");
+  const sellPage = await req(one.base, "/sell");
+  eq(sellPage.status, 200, "sell page");
+  eq(sellPage.headers.get("x-frame-options"), "DENY");
+  eq(sellPage.headers.get("cache-control"), "private, no-store");
+  ok(sellPage.text.includes("/api/sell/"), "sell page asks the Worker");
+  eq((await req(one.base, "/health")).json, { ok: true });
+  eq((await req(one.base, "/nope")).status, 404);
+  eq((await req(one.base, "/docs")).status, 404);
+  eq((await req(one.base, "/api/sell/open/start", { body: {}, origin: "https://evil.example" })).status, 403, "other page refused");
+  eq((await req(one.base, "/api/sell/open/start", { body: {}, origin: null })).status, 403, "no origin, no answer");
+  eq((await req(one.base, "/api/sell/me")).status, 401, "log in first");
+  const me = await req(one.base, "/api/sell/me", { cookie: seller1.cookie });
+  eq(me.status, 200); eq(me.headers.get("cache-control"), "no-store");
+  eq(me.json.parts[0].state, "sold");
+  const bigBody = await fetch(one.base + "/api/sell/part", {
+    method: "POST",
+    headers: { Origin: one.base, "Content-Type": "application/json", Cookie: seller1.cookie, "CF-Connecting-IP": "10.9.9.9" },
+    body: "x".repeat(13001),
+  });
+  eq(bigBody.status, 413, "body too big");
+  const wheelPhoto = await uploadId(one.base, seller1.cookie);
+  const made = await req(one.base, "/api/sell/part",
+    { body: partBody([wheelPhoto], { title: "Wheel", category: "Wheels & tires" }), cookie: seller1.cookie });
+  eq(made.json.parts[0].title, "Wheel");
+  const shot = made.json.parts[0].photos[0].small;
+  eq((await req(one.base, shot, { cookie: seller1.cookie })).status, 200, "photo opens for owner");
+  eq((await req(one.base, shot)).status, 404, "photo shut for others");
+  const out = await req(one.base, "/api/sell/out", { body: {}, cookie: seller1.cookie });
+  eq(out.status, 200);
+  ok((out.headers.get("set-cookie") || "").startsWith("locapa_seller=;"), "cookie cleared");
+  // deleting the account takes keys, parts and photo rows with it
+  const gone = await req(one.base, "/api/sell/delete", { body: {}, cookie: seller2.cookie });
+  eq(gone.status, 200, "account deleted");
+  eq((await sql("SELECT 1 AS x FROM sellers WHERE email = 'two@shop.example'")).length, 0);
+  eq((await sql("SELECT 1 AS x FROM parts WHERE id = $1", [theirs.id])).length, 0);
+  eq((await sql("SELECT 1 AS x FROM part_photos WHERE part = $1", [theirs.id])).length, 0);
+  eq((await req(one.base, theirs.photos[0].small)).status, 404, "deleted account photo gone");
+}
+
+// without the secret, or without email, said plainly; the pages still work
+{
+  const bare = await copy({ DATABASE_URL: proxy.url });
+  eq((await req(bare.base, "/")).status, 200, "homepage without settings");
+  eq((await req(bare.base, "/health")).json, { ok: true });
+  const me = await req(bare.base, "/api/sell/me");
+  eq([me.status, me.json.detail], [503, "Selling is not set up yet"], "no secret: selling is off");
+  const noMail = await copy({ DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret" });
+  const link = await req(noMail.base, "/api/sell/link", { body: { email: "one@shop.example" } });
+  eq([link.status, link.json.detail], [503, "Email is not set up yet"], "no email settings");
+}
+
+// the bucket: failing uploads leave no row; deleting leaves no files. Called in this process with a
+// bucket that can be made to fail, against the same real Postgres.
+{
+  const store = new Map();
+  let failPut = false;
+  const bucket = {
+    async put(key, bytes) { if (failPut) throw new Error("bucket down"); store.set(key, bytes); },
+    async get(key) { return store.has(key) ? { body: store.get(key) } : null; },
+    async delete(keys) { for (const k of [].concat(keys)) store.delete(k); },
+  };
+  const env = { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret", PHOTOS: bucket };
+  const call = async (path, { body, form, cookie } = {}) => {
+    const headers = { Origin: "http://localhost", "CF-Connecting-IP": "10.8.8.8" };
+    if (cookie) headers.Cookie = cookie;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const waits = [];
+    const r = await worker.fetch(new Request("http://localhost" + path, {
+      method: body !== undefined || form ? "POST" : "GET", headers, body: form || (body !== undefined ? JSON.stringify(body) : undefined),
+    }), env, { waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
+    const textBody = await r.text();
+    let json = null; try { json = JSON.parse(textBody); } catch { /* photo */ }
+    return { status: r.status, json, headers: r.headers };
+  };
+  const start = await call("/api/sell/join/start", { body: { name: "Bucket Shop", email: "bucket@shop.example", phone: "7135550111" } });
+  const phone = await Phone.ec();
+  const joined = await call("/api/sell/join", { body: phone.make(start.json, "http://localhost") });
+  eq(joined.status, 200, "in-process join");
+  const cookie = cookieOf(joined);
+  const formOf = () => {
+    const f = new FormData();
+    f.append("big", new Blob([pic(1000)]), "big.jpg");
+    f.append("small", new Blob([pic(200)]), "small.jpg");
+    return f;
+  };
+  failPut = true;
+  const failed = await call("/api/sell/photo", { form: formOf(), cookie });
+  eq(failed.status, 503, "bucket down: 503");
+  eq((await sql(`SELECT count(*) AS n FROM part_photos ph JOIN sellers s ON s.id = ph.seller
+                  WHERE s.email = 'bucket@shop.example'`))[0].n, 0, "no row left behind");
+  eq(store.size, 0, "no file left behind");
+  failPut = false;
+  const up = await call("/api/sell/photo", { form: formOf(), cookie });
+  eq(up.status, 200, "upload works again");
+  eq([...store.keys()].sort(), [`${up.json.id}/big`, `${up.json.id}/small`], "both sizes in the bucket");
+  const madePart = await call("/api/sell/part", { body: partBody([up.json.id]), cookie });
+  eq(madePart.status, 200, "part made");
+  const partId = madePart.json.parts[0].id;
+  eq((await call("/api/sell/part/delete", { body: { id: partId }, cookie })).status, 200);
+  eq(store.size, 0, "delete a part: nothing left in the bucket");
+  const up2 = await call("/api/sell/photo", { form: formOf(), cookie });
+  await call("/api/sell/part", { body: partBody([up2.json.id]), cookie });
+  eq(store.size, 2);
+  eq((await call("/api/sell/delete", { body: {}, cookie })).status, 200);
+  eq(store.size, 0, "delete an account: nothing left in the bucket");
+}
+
+// the files it ships as
+{
+  const wrangler = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
+  ok(wrangler.includes('"bucket_name": "locapa-photos"') && wrangler.includes('"directory": "./public"'), "wrangler setup");
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  eq(Object.keys(pkg.dependencies), ["@neondatabase/serverless"], "one dependency");
+  for (const f of ["src/index.js", "src/accounts.js", "src/parts.js"]) {
+    ok(!readFileSync(join(ROOT, f), "utf8").includes("console.log(\"[sell] %s\", e)"), f + " logs no error text");
+  }
+}
+
+for (const c of copies) {
+  c.child.kill("SIGTERM");
+  rmSync(c.persist, { recursive: true, force: true });
+}
+await proxy.close();
+await db.close();
+console.log(`sell: ok (${checks} checks)`);

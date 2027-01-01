@@ -1,0 +1,222 @@
+// A seller's parts and their photos. Nothing here is public yet: a new part waits, and so does an edited one.
+//
+// The page makes the photos small before sending, which also removes where they were taken. The Worker checks
+// everything again anyway. Photos go up one at a time and live in a private bucket, never in the database:
+// the row says whose a photo is and which part it is on (none, until the part is sent), the bucket holds
+// <id>/big and <id>/small, and only this file opens them.
+import { No, b64, calmPhoto, dbKey, forgetPhotos, open, shownPhone } from "./accounts.js";
+
+export const CATS = ["Engines", "Transmissions", "Body panels", "Lights", "Electrical", "Interior", "Wheels & tires", "Suspension & brakes", "Cooling & A/C"];
+export const COUNTIES = ["Harris", "Brazoria", "Chambers", "Fort Bend", "Galveston", "Liberty", "Montgomery", "Waller"];
+export const MOST = 5, BIG = 377 * 1024, SMALL = 55 * 1024; // photos per part; bytes each, big and small
+export const TABLES = [
+  `CREATE TABLE IF NOT EXISTS parts (id text PRIMARY KEY, seller text NOT NULL REFERENCES sellers(id) ON DELETE CASCADE,
+   title text NOT NULL, category text NOT NULL, make text NOT NULL, model text NOT NULL, from_year integer NOT NULL,
+   to_year integer NOT NULL, price integer NOT NULL, county text NOT NULL, note text NOT NULL DEFAULT '',
+   state text NOT NULL DEFAULT 'waiting', said text NOT NULL DEFAULT '', made timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS part_photos (id text PRIMARY KEY, seller text NOT NULL REFERENCES sellers(id) ON DELETE CASCADE,
+   part text REFERENCES parts(id) ON DELETE CASCADE, pos integer, made timestamptz NOT NULL DEFAULT now())`,
+  "CREATE INDEX IF NOT EXISTS parts_seller ON parts (seller, made DESC)",
+  "CREATE INDEX IF NOT EXISTS part_photos_part ON part_photos (part, pos)",
+  "CREATE INDEX IF NOT EXISTS part_photos_seller ON part_photos (seller, made)",
+];
+
+const ready = new Map();
+async function tables(ctx) {
+  const sql = await open(ctx);
+  const key = await dbKey(ctx);
+  if (!ready.has(key)) {
+    const making = sql.transaction(TABLES.map((q) => sql.query(q)));
+    ready.set(key, making.catch((e) => { ready.delete(key); throw e; }));
+  }
+  await ready.get(key);
+  return sql;
+}
+
+function text(d, key, most, say, least = 1) {
+  let v = d[key];
+  if (typeof v !== "string") throw new No(400, say);
+  v = key !== "note" ? v.split(/\s+/).filter(Boolean).join(" ") : v.trim();
+  if (!(least <= v.length && v.length <= most)) throw new No(400, say);
+  return v;
+}
+function whole(d, key, low, high, say) {
+  const v = d[key];
+  if (!Number.isInteger(v) || !(low <= v && v <= high)) throw new No(400, say);
+  return v;
+}
+export function checked(d) {
+  // Everything the page sent, checked again here. What comes back is ready to keep, photo ids in order.
+  if (!d || typeof d !== "object" || Array.isArray(d)) throw new No(400, "That could not be read");
+  const year = new Date().getFullYear() + 2; // next year plus one, as the page allows
+  const part = {
+    title: text(d, "title", 55, "What part is it?"),
+    category: d.category,
+    make: text(d, "make", 34, "Which make does it fit?"),
+    model: text(d, "model", 34, "Which model does it fit?"),
+    from: whole(d, "from", 1900, year, "The first year it fits, like 2015"),
+    to: whole(d, "to", 1900, year, "The last year it fits, like 2020"),
+    price: whole(d, "price", 1, 99999, "A price in whole dollars, please"),
+    county: d.county,
+    note: d.note != null ? text(d, "note", 233, "That note is too long", 0) : "",
+  };
+  if (!CATS.includes(part.category)) throw new No(400, "Pick a category");
+  if (!COUNTIES.includes(part.county)) throw new No(400, "Pick your county");
+  if (part.from > part.to) throw new No(400, "The last year it fits, like 2020");
+  const pics = d.photos;
+  if (!Array.isArray(pics) || !(1 <= pics.length && pics.length <= MOST)) {
+    throw new No(400, !pics || (Array.isArray(pics) && !pics.length) ? "Add a photo first" : "Five photos is the most");
+  }
+  if (pics.some((p) => typeof p !== "string" || !p) || new Set(pics).size !== pics.length) {
+    throw new No(400, "That photo is gone. Add it again");
+  }
+  return [part, pics];
+}
+
+async function shown(ctx, seller) {
+  // The seller's own page: who they are, and their parts, newest first. Photo addresses, never the photos.
+  const sql = await tables(ctx);
+  const rows = await sql`SELECT id, title, category, make, model, from_year, to_year, price, county, note, state, said
+    FROM parts WHERE seller = ${seller.id} ORDER BY made DESC, id DESC`;
+  const pics = {};
+  if (rows.length) {
+    for (const p of await sql`SELECT ph.id, ph.part FROM part_photos ph JOIN parts pa ON pa.id = ph.part
+        WHERE pa.seller = ${seller.id} ORDER BY ph.pos`) {
+      (pics[p.part] ||= []).push({ id: p.id, small: `/photo/${p.id}/small`, big: `/photo/${p.id}/big` });
+    }
+  }
+  return {
+    name: seller.name, email: seller.email, phone: shownPhone(seller.phone),
+    parts: rows.map((r) => ({
+      id: r.id, title: r.title, category: r.category, make: r.make, model: r.model,
+      from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
+      note: r.note, state: r.state, said: r.said, photos: pics[r.id] || [],
+    })),
+  };
+}
+export const page = (ctx, seller) => shown(ctx, seller);
+
+async function own(ctx, seller, d) {
+  // One of this seller's parts, or nothing. Somebody else's part is not there at all.
+  const sql = await tables(ctx);
+  const pid = d && typeof d === "object" ? d.id : null;
+  const row = typeof pid === "string" && pid
+    ? (await sql`SELECT id, state FROM parts WHERE id = ${pid} AND seller = ${seller.id}`)[0]
+    : null;
+  if (!row) throw new No(404, "That part is gone");
+  return row;
+}
+
+export async function save(ctx, seller, d) {
+  const [part, photos] = checked(d);
+  if (d.id != null && typeof d.id !== "string") throw new No(404, "That part is gone");
+  const sql = await tables(ctx);
+  const isNew = !d.id;
+  const pid = isNew ? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("") : d.id;
+  const ids = JSON.stringify(photos);
+  let removed = [];
+  try {
+    // One transaction: the part, the photos taken off it and the photos put on it all land, or none do.
+    // Every condition is in the SQL itself; a guard line undoes the whole thing when one does not hold.
+    const results = await sql.transaction([
+      isNew
+        ? sql`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, note)
+            VALUES (${pid}, ${seller.id}, ${part.title}, ${part.category}, ${part.make}, ${part.model},
+                    ${part.from}, ${part.to}, ${part.price}, ${part.county}, ${part.note}) ON CONFLICT DO NOTHING`
+        : sql`UPDATE parts SET title = ${part.title}, category = ${part.category}, make = ${part.make}, model = ${part.model},
+              from_year = ${part.from}, to_year = ${part.to}, price = ${part.price}, county = ${part.county}, note = ${part.note},
+              state = 'waiting', said = '' WHERE id = ${pid} AND seller = ${seller.id} AND state <> 'sold'`,
+      sql`SELECT 1/(CASE WHEN EXISTS (SELECT 1 FROM parts WHERE id = ${pid} AND seller = ${seller.id} AND state = 'waiting'
+            AND title = ${part.title} AND price = ${part.price}) THEN 1 ELSE 0 END) AS ok`,
+      sql`DELETE FROM part_photos WHERE part = ${pid}
+            AND id NOT IN (SELECT value FROM jsonb_array_elements_text(${ids}::jsonb)) RETURNING id`,
+      sql`UPDATE part_photos SET part = ${pid}, pos = u.ordinality - 1
+            FROM jsonb_array_elements_text(${ids}::jsonb) WITH ORDINALITY AS u(value, ordinality)
+            WHERE part_photos.id = u.value AND part_photos.seller = ${seller.id}
+              AND (part_photos.part IS NULL OR part_photos.part = ${pid})`,
+      sql`SELECT 1/(CASE WHEN (SELECT count(*) FROM part_photos WHERE part = ${pid} AND seller = ${seller.id}
+            AND id IN (SELECT value FROM jsonb_array_elements_text(${ids}::jsonb))) = ${photos.length}
+            THEN 1 ELSE 0 END) AS ok`,
+    ]);
+    removed = results[2].map((r) => r.id);
+  } catch (e) {
+    // Say which rule it was, in the order the old server did: gone, sold, then the photo.
+    if (!isNew) {
+      const was = await own(ctx, seller, d); // throws 404 for somebody else's or a missing part
+      if (was.state === "sold") throw new No(409, "A sold part cannot be changed");
+    }
+    const mine = await sql`SELECT count(*) AS n FROM part_photos WHERE seller = ${seller.id}
+      AND (part IS NULL OR part = ${pid}) AND id IN (SELECT value FROM jsonb_array_elements_text(${ids}::jsonb))`;
+    if (Number(mine[0].n) !== photos.length) throw new No(400, "That photo is gone. Add it again");
+    throw e;
+  }
+  await forgetPhotos(ctx, removed);
+  return shown(ctx, seller);
+}
+
+export async function sold(ctx, seller, d) {
+  const sql = await tables(ctx);
+  const pid = d && typeof d.id === "string" ? d.id : "";
+  const rows = await sql`UPDATE parts SET state = 'sold' WHERE id = ${pid} AND seller = ${seller.id} AND state = 'live' RETURNING id`;
+  if (!rows.length) {
+    await own(ctx, seller, d); // 404 when it is not theirs at all
+    throw new No(409, "Only a live part can be marked sold");
+  }
+  return shown(ctx, seller);
+}
+
+export async function removePart(ctx, seller, d) {
+  const sql = await tables(ctx);
+  const pid = d && typeof d.id === "string" ? d.id : "";
+  const rows = await sql`WITH gone AS (DELETE FROM parts WHERE id = ${pid} AND seller = ${seller.id} RETURNING id),
+      pics AS (SELECT id FROM part_photos WHERE part = ${pid})
+    SELECT (SELECT count(*) FROM gone) AS n, (SELECT string_agg(id, ',') FROM pics) AS ids`;
+  if (!Number(rows[0].n)) throw new No(404, "That part is gone");
+  await forgetPhotos(ctx, rows[0].ids ? rows[0].ids.split(",") : []); // rows first, then the files
+  return shown(ctx, seller);
+}
+
+// ---- photos, one at a time
+async function picture(file, most) {
+  if (!file || typeof file.arrayBuffer !== "function") throw new No(400, "That photo could not be read");
+  if (file.size > most) throw new No(400, "That photo is too big");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length > most) throw new No(400, "That photo is too big");
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw new No(400, "That photo could not be read");
+  return bytes;
+}
+export async function upload(ctx, seller, form) {
+  const sql = await tables(ctx);
+  await calmPhoto(ctx, seller.id);
+  // Photos never used: this seller's own, older than a day, go when they upload a new one.
+  const stale = await sql`DELETE FROM part_photos WHERE seller = ${seller.id} AND part IS NULL
+    AND made < now() - interval '1 day' RETURNING id`;
+  await forgetPhotos(ctx, stale.map((r) => r.id));
+  const big = await picture(form.get("big"), BIG);
+  const small = await picture(form.get("small"), SMALL);
+  const id = b64(crypto.getRandomValues(new Uint8Array(24)));
+  await sql`INSERT INTO part_photos (id, seller) VALUES (${id}, ${seller.id})`; // the row first, then the bucket
+  try {
+    if (!ctx.photos) throw new Error("no bucket");
+    await Promise.all([
+      ctx.photos.put(`${id}/big`, big, { httpMetadata: { contentType: "image/jpeg" } }),
+      ctx.photos.put(`${id}/small`, small, { httpMetadata: { contentType: "image/jpeg" } }),
+    ]);
+  } catch {
+    await sql`DELETE FROM part_photos WHERE id = ${id}`.catch(() => {});
+    await forgetPhotos(ctx, [id]);
+    throw new No(503, "Our side did not answer. Try again");
+  }
+  return { id };
+}
+
+export async function photo(ctx, pid, size, sellerId) {
+  // Whether this photo may open, and for whom. While a part is not live, only its seller may open its
+  // photos; a photo not yet on a part is its seller's only. The file itself is streamed by the caller.
+  if (!["small", "big"].includes(size) || typeof pid !== "string" || !pid) throw new No(404, "That photo is gone");
+  const sql = await tables(ctx);
+  const row = (await sql`SELECT ph.seller, pa.state FROM part_photos ph LEFT JOIN parts pa ON pa.id = ph.part
+    WHERE ph.id = ${pid}`)[0];
+  if (!row || (row.state !== "live" && row.seller !== sellerId)) throw new No(404, "That photo is gone");
+  return row.state === "live";
+}

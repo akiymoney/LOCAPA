@@ -100,7 +100,7 @@ function show(v,keep){const was=B.dataset.view;turn++;say('');if(quit){quit.abor
  B.dataset.view=v;$('back').hidden=!UP[v];if(v===was)return;if(!keep)history[UP[v]===was?'pushState':'replaceState']({v},'',location.pathname);scrollTo(0,0);document.querySelector('[data-screen="'+v+'"] h1').focus({preventScroll:true})}
 $('back').onclick=()=>show(UP[B.dataset.view]);
 addEventListener('popstate',e=>{const v=e.state&&e.state.v;show(v==='me'&&who||v==='part'&&who?'me':v==='new'?v:who?'me':'about',true)});
-async function ask(u,d){let r;try{r=await fetch('/api/sell/'+u,d?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}:{cache:'no-store'})}catch(e){throw Error('No connection. Try again')}
+async function ask(u,d){let r;try{r=await fetch('/api/sell/'+u,!d?{cache:'no-store'}:d instanceof FormData?{method:'POST',body:d}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})}catch(e){throw Error('No connection. Try again')}
  const g=await r.json().catch(()=>({}));if(!r.ok){const e=Error(typeof g.detail==='string'?g.detail:'That did not work. Try again');e.status=r.status;throw e}return g}
 
 /* the key: the lock the phone already has. On a computer the browser shows a QR code and the phone answers it */
@@ -146,18 +146,21 @@ async function leave(u){try{await ask(u,{});who=null;show('about')}catch(e){say(
 $('out').onclick=()=>leave('out');$('del').onclick=()=>{if(confirm('Delete your account and all your parts? This cannot be undone.'))leave('delete')};
 
 /* one part. Photos are made small here, before they leave the phone; that also removes where they were taken */
-function start(p){editing=p?p.id:'';pics=p?p.photos.map(x=>({keep:x.id,see:x.small})):[];$('phead').textContent=p?'Edit your part':'Sell a part';$('send').textContent=p?'Send the change':'Send it in';
+function start(p){editing=p?p.id:'';pics=p?p.photos.map(x=>({id:x.id,see:x.small})):[];$('phead').textContent=p?'Edit your part':'Sell a part';$('send').textContent=p?'Send the change':'Send it in';
  for(const k of ['title','make','model','from','to','price','note'])$(k).value=p?p[k]:'';$('cat').value=p?p.category:'';$('county').value=p?p.county:who.parts[0]?who.parts[0].county:'';draw();show('part')}
 function draw(){for(const e of $('pics').querySelectorAll('.pic'))e.remove();$('add').before(...pics.map((p,n)=>{const x=make('button',{type:'button',onclick(){pics.splice(n,1);draw()}});x.setAttribute('aria-label','Remove photo '+(n+1));return make('div',{className:'pic'},make('img',{src:p.see,alt:'Photo '+(n+1)}),n?null:make('i',{textContent:'Cover'}),x)}));$('add').hidden=pics.length>=MOST}
-function shrink(i,side,most){const s=Math.min(1,side/Math.max(i.naturalWidth,i.naturalHeight)),c=make('canvas',{width:Math.max(1,Math.round(i.naturalWidth*s)),height:Math.max(1,Math.round(i.naturalHeight*s))}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(i,0,0,c.width,c.height);
- let q=.8,d;do{d=c.toDataURL('image/jpeg',q);q-=.1}while(d.length*.75>most*1024&&q>.3);return d}
+async function shrink(i,side,most){const s=Math.min(1,side/Math.max(i.naturalWidth,i.naturalHeight)),c=make('canvas',{width:Math.max(1,Math.round(i.naturalWidth*s)),height:Math.max(1,Math.round(i.naturalHeight*s))}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(i,0,0,c.width,c.height);
+ let q=.8,d;do{d=await new Promise(f=>c.toBlob(f,'image/jpeg',q));if(!d)throw 0;q-=.1}while(d.size>most*1024&&q>.3);return d}
+/* photos go up one at a time. One that is up stays up, so trying again only sends the rest */
+async function upload(p){const f=new FormData();f.append('big',p.big,'big.jpg');f.append('small',p.small,'small.jpg');p.id=(await ask('photo',f)).id}
 $('file').onchange=async()=>{const all=[...$('file').files];$('file').value='';say('');for(const f of all){if(pics.length>=MOST){say('Five photos is the most');break}
-  const u=URL.createObjectURL(f),i=new Image();try{i.src=u;await i.decode();const small=shrink(i,377,55);pics.push({big:shrink(i,987,377),small,see:small})}catch(e){say('Could not open '+f.name)}URL.revokeObjectURL(u);draw()}};
+  const u=URL.createObjectURL(f),i=new Image();try{i.src=u;await i.decode();const small=await shrink(i,377,55),big=await shrink(i,987,377);pics.push({big,small,see:URL.createObjectURL(small)})}catch(e){say('Could not open '+f.name)}URL.revokeObjectURL(u);draw()}};
 $('partform').onsubmit=async e=>{e.preventDefault();const v=k=>$(k).value.trim(),year=k=>/^\d{4}$/.test(v(k))&&+v(k)>=1900&&+v(k)<=new Date().getFullYear()+2,cash=v('price').replace(/[$,\s]/g,'');if(year('from')&&!v('to'))$('to').value=v('from');
  const bad=!pics.length?['file','Add a photo first']:!v('title')?['title','What part is it?']:!v('cat')?['cat','Pick a category']:!v('make')?['make','Which make does it fit?']:!v('model')?['model','Which model does it fit?']:!year('from')?['from','The first year it fits, like 2015']:!year('to')||+v('to')<+v('from')?['to','The last year it fits, like 2020']:!/^[1-9]\d{0,4}$/.test(cash)?['price','A price in whole dollars, please']:!v('county')?['county','Pick your county']:null;
  if(bad){say(bad[1]);$(bad[0]).focus();return}
- const b=$('send'),t=b.textContent;b.disabled=true;b.textContent='Sending…';
- try{mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:v('make'),model:v('model'),from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),photos:pics.map(p=>p.keep?{keep:p.keep}:{big:p.big,small:p.small})}))}
+ const b=$('send'),t=b.textContent;b.disabled=true;
+ try{for(const [n,p] of pics.entries())if(!p.id){b.textContent='Photo '+(n+1)+' of '+pics.length;await upload(p)}
+  b.textContent='Sending…';mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:v('make'),model:v('model'),from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),photos:pics.map(p=>p.id)}))}
  catch(x){if(x.status===401){after='part';unlock('open')}else say(x.message)}b.disabled=false;b.textContent=t};
 
 /* arriving: from an email link, or already logged in */
