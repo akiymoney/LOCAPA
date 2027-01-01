@@ -4,12 +4,16 @@
 *{margin:0;box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{min-height:100svh;color:var(--ink);font:500 16px/1.6 var(--f-body);background:var(--bg)}
 a{color:inherit}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--color-2);outline-offset:3px}h1:focus{outline:0}
-.bar-top{position:absolute;z-index:5;top:8px;left:5px;right:0;display:flex;align-items:flex-start;justify-content:space-between}
+.bar-top{position:absolute;z-index:5;top:8px;left:5px;right:0;display:flex;align-items:center;justify-content:space-between}
 .logo{line-height:0}.logo img{height:55px;width:auto;filter:drop-shadow(1px 2px 1px rgba(66,50,21,.34)) drop-shadow(3px 5px 5px rgba(66,50,21,.21))}
-.nav{display:flex;align-items:center;height:34px;padding:0 21px;font-family:var(--f-head);font-size:13px;text-decoration:none;background:var(--pnl);border:1px solid var(--edge);border-right:0;border-radius:21px 0 0 21px;box-shadow:0 8px 21px -13px var(--sh)}
+/* one menu on every page, docked to the right edge, its middle on the middle of the logo. Back is always last */
+.nav{display:flex;align-items:center;height:34px;padding:0 13px;font-family:var(--f-head);font-size:13px;font-weight:400;letter-spacing:.03em;background:var(--pnl);border:1px solid var(--edge);border-right:0;border-radius:21px 0 0 21px;box-shadow:0 8px 21px -13px var(--sh)}
+.nav>*{display:flex;align-items:center;height:100%;padding:0 8px;border:0;background:none;text-decoration:none}.nav>*:hover{color:var(--color-2)}.nav>*+*::before{content:"";width:1px;height:13px;margin-right:16px;background:var(--edge)}
 main{max-width:610px;margin:auto;padding:89px 21px 55px}
 h1{font-family:var(--f-head);font-weight:300;font-size:34px;line-height:1.16;letter-spacing:-.025em;overflow-wrap:anywhere}
 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+/* the line under the logo, the same on the homepage and on Find: 21px below the logo, in the middle */
+.motto{text-align:center;white-space:nowrap;font-size:21px}.motto .grad{font-weight:400}@media(min-width:987px){.motto{font-size:34px}}
 .soft{margin-top:13px;color:var(--mut)}
 .btn{display:flex;align-items:center;justify-content:center;text-decoration:none;width:100%;min-height:55px;margin-top:21px;padding:0 21px;border:0;border-radius:987px;font-family:var(--f-head);font-weight:600;letter-spacing:.05em;color:#fff;background:var(--color-2);box-shadow:0 8px 21px -8px var(--sh)}
 .btn.line{color:var(--ink);background:var(--tile);box-shadow:inset 0 0 0 1px var(--edge)}.btn:disabled{opacity:.55;cursor:default}.btn+.btn{margin-top:13px}
