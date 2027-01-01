@@ -29,6 +29,9 @@ textarea{min-height:89px;resize:vertical;display:block}input::placeholder,textar
 .box::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:13px}.box::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:13px}
 .money{position:relative}.money::before{content:"$";position:absolute;left:13px;top:5px;line-height:55px;color:var(--mut)}.money input{padding-left:34px}
 .foot{margin-top:34px;padding-top:8px;border-top:1px solid var(--edge)}
+/* a part that fits in a car can go by Uber */
+.ub{display:inline-flex;align-items:center;gap:5px;color:var(--color-2)!important;font-weight:600}.ub::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--color-2)}
+.tick{display:flex;align-items:center;gap:13px;min-height:44px;font-family:var(--f-body);font-size:16px;color:var(--ink);cursor:pointer}.tick input{flex:none;width:21px;height:21px;min-height:0;margin:0;accent-color:var(--color-2)}
 /* parts side by side */
 .parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(144px,1fr));gap:8px;margin-top:13px}
 .one{display:block;overflow:hidden;border:1px solid var(--edge);border-radius:13px;background:var(--pnl);text-decoration:none}.one:hover{border-color:var(--color-2)}
