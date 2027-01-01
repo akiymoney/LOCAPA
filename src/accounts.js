@@ -40,7 +40,7 @@ export const TABLES = [
    n integer NOT NULL DEFAULT 0, PRIMARY KEY (what, addr, hour))`,
 ];
 
-const ready = new Map(); // hashed database address -> tables being made; only a shortcut, the tables are the truth
+const ready = new Map(); // hashed database address -> true once the tables are made; never a promise, only the fact
 export async function dbKey(ctx) {
   if (!ctx.dbKey) ctx.dbKey = hex(await sha256(enc.encode(ctx.env.DATABASE_URL || "")));
   return ctx.dbKey;
@@ -59,11 +59,15 @@ export async function open(ctx) {
     ctx.sql = neon(url);
   }
   const key = await dbKey(ctx);
-  if (!ready.has(key)) {
-    const making = ctx.sql.transaction(TABLES.map((q) => ctx.sql.query(q)));
-    ready.set(key, making.catch((e) => { ready.delete(key); throw e; }));
+  if (!ready.get(key)) {
+    // Each request makes the tables itself until one has succeeded: a promise kept for others could
+    // hang for ever if its visitor leaves. The lock keeps two first requests from making them at once.
+    await ctx.sql.transaction([
+      ctx.sql.query("SELECT pg_advisory_xact_lock(20270101)"),
+      ...TABLES.map((q) => ctx.sql.query(q)),
+    ]);
+    ready.set(key, true);
   }
-  await ready.get(key);
   return ctx.sql;
 }
 
@@ -379,12 +383,16 @@ export async function me(ctx, who) {
   return { ...m, round: Number(m.round) };
 }
 export async function forgetPhotos(ctx, ids) {
-  // Rows are already gone; now the files, in one call with a list of keys. A failure is logged, never shown.
+  // Rows are already gone; now the files. The bucket deletes at most 1000 keys in one call, so they
+  // go in groups of 1000. A failure is logged, never shown.
   if (!ids.length || !ctx.photos) return;
-  try {
-    await ctx.photos.delete(ids.flatMap((id) => [`${id}/big`, `${id}/small`]));
-  } catch (e) {
-    console.log("[sell] %s", e && e.name ? e.name : "Error");
+  const keys = ids.flatMap((id) => [`${id}/big`, `${id}/small`]);
+  for (let at = 0; at < keys.length; at += 1000) {
+    try {
+      await ctx.photos.delete(keys.slice(at, at + 1000));
+    } catch (e) {
+      console.log("[sell] %s", e && e.name ? e.name : "Error");
+    }
   }
 }
 export async function remove(ctx, who) {
@@ -411,15 +419,22 @@ async function give(sql, seller, kind) {
   return t;
 }
 export async function linkAsk(ctx, d) {
-  // The same answer whether the email is known or not.
+  // The same answer, in the same time, whether the email is known or not: the lookup, the new link
+  // and the email all happen after the answer, in waitUntil.
   if (!mail.on(ctx.env, ctx.rp)) throw new No(503, "Email is not set up yet");
   await calm(ctx, "link", ctx.address);
   const to = emailOf(d);
   await calm(ctx, "mail", to);
-  const sql = await open(ctx);
-  const m = (await sql`SELECT id FROM sellers WHERE email = ${to}`)[0];
-  await sql`DELETE FROM seller_links WHERE till < ${now()}`;
-  if (m) mail.link(ctx, to, await give(sql, m.id, "in"), LINK);
+  ctx.waitUntil((async () => {
+    try {
+      const sql = await open(ctx);
+      const m = (await sql`SELECT id FROM sellers WHERE email = ${to}`)[0];
+      await sql`DELETE FROM seller_links WHERE till < ${now()}`;
+      if (m) mail.link(ctx, to, await give(sql, m.id, "in"), LINK);
+    } catch (e) {
+      console.log("[sell] %s", e && e.name ? e.name : "Error");
+    }
+  })());
   return {};
 }
 export async function linkOpen(ctx, d) {
