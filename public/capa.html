@@ -6,7 +6,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/look.css">
 <style>
-main{padding-bottom:233px}.pills{display:grid;gap:8px;justify-items:end}
+main{padding-bottom:233px}
 #talk{display:grid;gap:13px;margin-top:21px}#talk>p{max-width:89%;white-space:pre-line;overflow-wrap:anywhere}.me{justify-self:end;padding:8px 13px;border-radius:21px 21px 5px 21px;background:var(--color-2);color:#fff}.did{color:var(--mut);font-size:13px}.did::before{content:"✓ ";color:var(--color-2)}.bad{color:var(--warn)}
 .sent{display:flex;gap:5px;justify-content:flex-end}.sent img{width:89px;height:89px;object-fit:cover;border:1px solid var(--edge);border-radius:8px}
 .wait{display:flex;gap:5px;padding:8px 0}.wait i{width:8px;height:8px;border-radius:50%;background:var(--color-2);animation:b 1s infinite}.wait i:nth-child(2){animation-delay:.13s}.wait i:nth-child(3){animation-delay:.26s}@keyframes b{0%,60%,100%{opacity:.21}30%{opacity:1}}
@@ -21,7 +21,7 @@ main{padding-bottom:233px}.pills{display:grid;gap:8px;justify-items:end}
 </style></head><body>
 <div class="bar-top">
   <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
-  <div class="pills"><a class="nav" href="/">back</a><button type="button" class="nav" id="memo">memory</button><button type="button" class="nav" id="in" hidden>log in</button></div>
+  <nav class="nav" aria-label="Main"><button type="button" id="in" hidden>log in</button><button type="button" id="memo">memory</button><a href="/">back</a></nav>
 </div>
 <main><h1>Capa</h1><p class="soft" id="hello">Tell me the vehicle and the part. I can find it, or list yours from a photo.</p>
   <div id="talk" role="log" aria-live="polite"></div><div class="chips" id="chips"></div></main>
