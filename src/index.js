@@ -1,0 +1,183 @@
+// LOCAPA Worker: the sellers' own page behind their phone's lock. Cloudflare itself serves / and /sell
+// from public/; this Worker gets everything else: /api/sell/*, /photo/*, /health, and 404 for the rest.
+//
+// Settings, only ever in the Worker's secrets: DATABASE_URL (LOCAPA's own database), LOCAPA_SECRET (signs
+// the login cookie), and optionally EMAIL_KEY and EMAIL_ACCOUNT for sign-in links. The address comes from
+// the request. Without the database or the secret, selling answers 503 and the pages still work.
+import * as accounts from "./accounts.js";
+import * as parts from "./parts.js";
+import { No } from "./accounts.js";
+
+function context(request, env, ctx) {
+  const url = new URL(request.url);
+  const host = url.hostname.toLowerCase();
+  const rp = host.startsWith("www.") ? host.slice(4) : host;
+  const local = rp === "localhost" || rp === "127.0.0.1";
+  const origins = [`https://www.${rp}`, `https://${rp}`];
+  // On localhost only, http too, on whatever port the local server chose.
+  const originOk = (origin) => origins.includes(origin)
+    || (local && new RegExp(`^https?://(www\\.)?${rp.replace(/\./g, "\\.")}(:\\d+)?$`).test(origin || ""));
+  return {
+    env,
+    rp,
+    origins,
+    originOk,
+    origin: url.origin,
+    local,
+    address: (request.headers.get("cf-connecting-ip") || "?").slice(0, 55), // never X-Forwarded-For: anyone can write that
+    photos: env.PHOTOS,
+    waitUntil: (p) => ctx.waitUntil(p),
+    sql: null,
+  };
+}
+
+const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers },
+});
+const fail = (e) => {
+  if (e instanceof No) return json({ detail: e.text }, e.status);
+  console.log("[sell] %s", e && e.name ? e.name : "Error");
+  return json({ detail: "Our side did not answer. Try again" }, 503);
+};
+
+async function body(request, most) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (!Number.isFinite(length) || length > most) throw new No(413, "That is too big");
+  const chunks = [];
+  let size = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > most) { await reader.cancel().catch(() => {}); throw new No(413, "That is too big"); }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { bytes.set(c, at); at += c.length; }
+  return bytes;
+}
+
+async function sell(request, c, work, { login = false, most = 13000, need = true, form = false } = {}) {
+  // One door for everything under /api/sell: only our own page may ask, answers are never kept by a browser.
+  if (need && !(c.env.LOCAPA_SECRET && c.env.DATABASE_URL)) throw new No(503, "Selling is not set up yet");
+  if (request.method === "POST" && !c.originOk(request.headers.get("origin"))) {
+    throw new No(403, `Open ${c.rp}/sell`);
+  }
+  let d = {};
+  if (form) {
+    // The login is checked before the form is read: work receives a way to read it, not the form itself.
+    const length = Number(request.headers.get("content-length") || 0);
+    if (!Number.isFinite(length) || length > most) throw new No(413, "That is too big");
+    d = async () => {
+      const bytes = await body(request, most);
+      try {
+        return await new Response(bytes, { headers: request.headers }).formData();
+      } catch {
+        throw new No(400, "That could not be read");
+      }
+    };
+  } else if (request.method === "POST") {
+    const bytes = await body(request, most);
+    try {
+      d = JSON.parse(new TextDecoder().decode(bytes) || "{}");
+      if (!d || typeof d !== "object" || Array.isArray(d)) throw 0;
+    } catch {
+      throw new No(400, "That could not be read");
+    }
+  }
+  const got = await work(d);
+  const headers = {};
+  if (login) {
+    headers["Set-Cookie"] = `${accounts.COOKIE}=${await accounts.note(c.env.LOCAPA_SECRET, got)}; Max-Age=${accounts.DAYS * 86400}; Path=/; HttpOnly; ${c.local ? "" : "Secure; "}SameSite=Lax`;
+  }
+  return json(login ? accounts.shown(got) : got, 200, headers);
+}
+
+const gone = (c, response) => {
+  response.headers.append("Set-Cookie",
+    `${accounts.COOKIE}=; Max-Age=0; Path=/; HttpOnly; ${c.local ? "" : "Secure; "}SameSite=Lax`);
+  return response;
+};
+
+const cookie = (request) => {
+  for (const piece of (request.headers.get("cookie") || "").split(";")) {
+    const [k, ...v] = piece.trim().split("=");
+    if (k === accounts.COOKIE) return v.join("=");
+  }
+  return null;
+};
+const whose = (request, c) => accounts.read(c.env.LOCAPA_SECRET || "", cookie(request));
+const seller = async (request, c) => accounts.me(c, await whose(request, c));
+
+const ROUTES = {
+  "POST /api/sell/join/start": (r, c) => sell(r, c, (d) => accounts.joinStart(c, d)),
+  "POST /api/sell/join": (r, c) => sell(r, c, (d) => accounts.join(c, d), { login: true }),
+  "POST /api/sell/open/start": (r, c) => sell(r, c, () => accounts.openStart(c)),
+  "POST /api/sell/open": (r, c) => sell(r, c, (d) => accounts.enter(c, d), { login: true }),
+  "POST /api/sell/link": (r, c) => sell(r, c, (d) => accounts.linkAsk(c, d)),
+  "POST /api/sell/link/open": (r, c) => sell(r, c, (d) => accounts.linkOpen(c, d), { login: true }),
+  "POST /api/sell/lost": (r, c) => sell(r, c, (d) => accounts.lost(c, d), { login: true }),
+  "POST /api/sell/add/start": (r, c) => sell(r, c, (d) => accounts.addStart(c, d)),
+  "POST /api/sell/add": (r, c) => sell(r, c, (d) => accounts.add(c, d), { login: true }),
+  "GET /api/sell/me": (r, c) => sell(r, c, async () => parts.page(c, await seller(r, c))),
+  "POST /api/sell/photo": (r, c) => sell(r, c, async (readForm) => {
+    const who = await seller(r, c); // login first, before reading the form
+    return parts.upload(c, who, await readForm());
+  }, { most: 500000, form: true }),
+  "POST /api/sell/part": (r, c) => sell(r, c, async (d) => parts.save(c, await seller(r, c), d)),
+  "POST /api/sell/part/sold": (r, c) => sell(r, c, async (d) => parts.sold(c, await seller(r, c), d)),
+  "POST /api/sell/part/delete": (r, c) => sell(r, c, async (d) => parts.removePart(c, await seller(r, c), d)),
+  "POST /api/sell/out": (r, c) => sell(r, c, () => ({}), { need: false }).then((resp) => gone(c, resp)),
+  "POST /api/sell/delete": (r, c) => sell(r, c, async () => accounts.remove(c, await whose(r, c))).then((resp) => gone(c, resp)),
+};
+
+async function photo(request, c, pid, size) {
+  if (request.method !== "GET") throw new No(404, "Not Found");
+  let sellerId = null;
+  if (c.env.LOCAPA_SECRET && c.env.DATABASE_URL) {
+    try { sellerId = (await seller(request, c)).id; } catch { sellerId = null; } // an old login opens nothing private
+  }
+  let live;
+  try {
+    live = await parts.photo(c, pid, size, sellerId);
+  } catch (e) {
+    if (e instanceof No) throw e;
+    console.log("[sell] %s", e && e.name ? e.name : "Error");
+    throw new No(404, "That photo is gone");
+  }
+  const object = c.photos && await c.photos.get(`${pid}/${size}`).catch(() => null);
+  if (!object) throw new No(404, "That photo is gone");
+  return new Response(object.body, { // streamed from the bucket, never read into memory
+    headers: {
+      "Content-Type": "image/jpeg",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": live ? "public, max-age=86400" : "private, no-store",
+    },
+  });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const c = context(request, env, ctx);
+    const path = new URL(request.url).pathname;
+    try {
+      if (path === "/health" && request.method === "GET") return json({ ok: true });
+      const route = ROUTES[`${request.method} ${path}`];
+      if (route) return await route(request, c);
+      const m = /^\/photo\/([^/]+)\/([^/]+)$/.exec(path);
+      if (m) {
+        let pid;
+        try { pid = decodeURIComponent(m[1]); } catch { return json({ detail: "Not Found" }, 404); }
+        return await photo(request, c, pid, m[2]);
+      }
+      return json({ detail: "Not Found" }, 404);
+    } catch (e) {
+      return fail(e);
+    }
+  },
+};
