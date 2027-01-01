@@ -5,3 +5,7 @@
 /desk
   X-Frame-Options: DENY
   Cache-Control: private, no-store
+
+/capa
+  X-Frame-Options: DENY
+  Cache-Control: private, no-store

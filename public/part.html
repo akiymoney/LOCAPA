@@ -1,29 +1,30 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#050a09">
+<meta name="theme-color" content="#f7f3ea">
 <title>LOCAPA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/look.css">
 <style>
 main{padding-bottom:144px}
-.pics{position:relative;margin-top:0}.reel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border:1px solid var(--edge);border-radius:13px;background:#0a1917}.reel::-webkit-scrollbar{display:none}.reel img{flex:none;width:100%;aspect-ratio:1;object-fit:contain;scroll-snap-align:center}
-#at{position:absolute;right:13px;bottom:13px;padding:0 13px;border-radius:21px;background:rgba(3,7,6,.8);font:500 13px/26px var(--f-head)}
+.pics{position:relative;margin-top:0}.reel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border:1px solid var(--edge);border-radius:13px;background:#fff}.reel::-webkit-scrollbar{display:none}.reel img{flex:none;width:100%;aspect-ratio:1;object-fit:contain;scroll-snap-align:center;cursor:zoom-in}
+#at{position:absolute;right:13px;bottom:13px;padding:0 13px;border-radius:21px;background:rgba(16,33,30,.8);color:#fff;font:500 13px/26px var(--f-head);pointer-events:none}
 .price{margin-top:21px;font-family:var(--f-head);font-weight:600;font-size:34px;line-height:1.16}h1{margin-top:5px;font-size:21px;font-weight:400;letter-spacing:0;line-height:1.4}
 dl{margin-top:21px;border-top:1px solid var(--edge)}dl div{display:flex;justify-content:space-between;gap:21px;padding:13px 0;border-bottom:1px solid var(--edge)}dt{flex:none;color:var(--mut)}dd{margin:0;text-align:right;overflow-wrap:anywhere}#note{margin-top:21px;white-space:pre-line;overflow-wrap:anywhere}
-.reach{position:fixed;z-index:4;left:0;right:0;bottom:0;padding:13px 21px calc(13px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#030706 34%)}.reach div{display:flex;gap:8px;max-width:568px;margin:auto}.reach .btn{margin:0}
+.reach{position:fixed;z-index:4;left:0;right:0;bottom:0;padding:13px 21px calc(13px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 34%)}.reach div{display:flex;gap:8px;max-width:568px;margin:auto}.reach .btn{margin:0}
 </style></head><body>
 <div class="bar-top">
   <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
   <a class="nav" id="back" href="/find">back</a>
 </div>
 <main>
-  <div id="part" hidden><div class="pics"><div class="reel" id="reel" tabindex="0" aria-label="Photos"></div><span id="at" hidden></span></div>
+  <div id="part" hidden><div class="pics"><div class="reel" id="reel" tabindex="0" aria-label="Photos. Open one to see it larger"></div><span id="at" hidden></span></div>
     <p class="price" id="price"></p><h1 id="title"></h1>
     <dl><div><dt>Fits</dt><dd id="fits"></dd></div><div><dt>Category</dt><dd id="category"></dd></div><div><dt>County</dt><dd id="county"></dd></div><div><dt>Seller</dt><dd id="seller"></dd></div><div><dt>Phone</dt><dd id="phone"></dd></div></dl>
     <p id="note"></p><div class="reach"><div><a class="btn line" id="text">Text</a><a class="btn" id="call">Call</a></div></div></div>
   <div id="gone" hidden><h1 style="font-size:34px;font-weight:300" id="sorry"></h1><a class="btn" href="/find">See other parts</a></div>
 </main>
+<script src="/view.js"></script>
 <script>
 'use strict';
 const $=i=>document.getElementById(i);
@@ -34,6 +35,7 @@ $('back').onclick=e=>{if(document.referrer.startsWith(location.origin+'/')&&hist
  document.title=p.title+', $'+p.price+' | LOCAPA';$('price').textContent='$'+p.price.toLocaleString('en-US');$('title').textContent=p.title;$('fits').textContent=(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
  $('category').textContent=p.category;$('county').textContent=p.county;$('seller').textContent=p.seller;$('phone').textContent=p.phone;$('note').textContent=p.note;
  const n='+1'+p.phone.replace(/\D/g,'');$('call').href='tel:'+n;$('text').href='sms:'+n+'?&body='+encodeURIComponent('Hi, I saw your '+p.title+' for $'+p.price+' on LOCAPA. Is it still there?');
- $('reel').append(...p.photos.map((x,i)=>Object.assign(new Image(),{src:x,alt:p.title+', photo '+(i+1)})));$('part').hidden=false;
- if(p.photos.length>1){const at=()=>{$('at').textContent=Math.round($('reel').scrollLeft/$('reel').clientWidth)+1+' / '+p.photos.length};$('at').hidden=false;at();$('reel').onscroll=at}})();
+ const pic=()=>Math.round($('reel').scrollLeft/$('reel').clientWidth),open=i=>view(p.photos,i,p.title,n=>{$('reel').scrollLeft=n*$('reel').clientWidth});
+ $('reel').append(...p.photos.map((x,i)=>Object.assign(new Image(),{src:x,alt:p.title+', photo '+(i+1),onclick(){open(i)}})));$('reel').onkeydown=e=>{if(e.key==='Enter')open(pic())};$('part').hidden=false;
+ if(p.photos.length>1){const at=()=>{$('at').textContent=pic()+1+' / '+p.photos.length};$('at').hidden=false;at();$('reel').onscroll=at}})();
 </script></body></html>

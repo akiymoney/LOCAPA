@@ -6,6 +6,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "assets": { "directory": "./public" },
+  "ai": { "binding": "AI" },
   "images": { "binding": "IMAGES" },
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "locapa-photos" }],
   "observability": { "enabled": true }

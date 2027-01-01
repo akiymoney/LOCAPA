@@ -1,31 +1,25 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#050a09">
+<meta name="theme-color" content="#f7f3ea">
 <title>LOCAPA — Find the part. Close to home.</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
-/* ===== LOCAPA design language (after Tread): dark glass, hairline edges, corner brackets, soft glow, instrument-panel details.
+/* ===== LOCAPA design language (after Tread): warm paper, hairline edges, corner brackets, the logo's own blue, orange and teal.
    Layout/architecture is unchanged: every layout size is in cqw (1cqw = 1% of .page width), matching the caxels reference. ===== */
 :root{
-  --color-1:#8FF46E; --color-2:#6EF4D3; --color-3:#D36EF4; --color-4:#F46E90;
-  --bg1:#07100f; --bg2:#030706;
-  --ink:#eafaf6; --mut:#8db5ab;
-  --card:rgba(14,32,30,.62); --pnl:rgba(8,20,19,.9); --tile:rgba(110,244,211,.06);
-  --edge:rgba(110,244,211,.22); --hi:rgba(210,255,244,.1); --sh:rgba(0,0,0,.6); --glow:rgba(110,244,211,.38);
+  --color-1:#2553d9; --color-2:#0b7568; --color-3:#6b3fb8; --color-4:#c05a00;
+  --bg:#f7f3ea;
+  --ink:#10211e; --mut:#566862;
+  --pnl:#fff; --tile:#fdfbf6;
+  --edge:rgba(16,33,30,.16); --sh:rgba(66,50,21,.34); --glow:rgba(11,117,104,.21);
   --f-head:"Sora","Manrope",system-ui,sans-serif;
   --f-body:"Manrope","Avenir Next",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --spectrum:linear-gradient(90deg,var(--color-1),var(--color-2),var(--color-3),var(--color-4));
-  color-scheme:dark}
+  --spectrum:linear-gradient(90deg,#2553d9,#f58220,#12b8a0);
+  color-scheme:light}
 *{margin:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{min-height:100svh;color:var(--ink);font-family:var(--f-body);font-weight:500;background:
-  radial-gradient(987px 610px at 12% -8%,rgba(110,244,211,.2),transparent 65%),
-  radial-gradient(987px 377px at 100% 4%,rgba(211,110,244,.14),transparent 60%),
-  radial-gradient(610px 377px at 50% 100%,rgba(143,244,110,.07),transparent 65%),
-  linear-gradient(rgba(110,244,211,.045) 1px,transparent 1px) 0 0/34px 34px,
-  linear-gradient(90deg,rgba(110,244,211,.045) 1px,transparent 1px) 0 0/34px 34px,
-  linear-gradient(165deg,var(--bg1),var(--bg2));background-attachment:fixed}
+body{min-height:100svh;color:var(--ink);font-family:var(--f-body);font-weight:500;background:var(--bg)}
 a{color:inherit;text-decoration:none}
 button{font:inherit}
 :focus-visible{outline:2px solid var(--color-2);outline-offset:2px}
@@ -33,47 +27,24 @@ button{font:inherit}
 .page{--h:21px;--foot:97px;position:relative;max-width:987px;margin:0 auto;container-type:inline-size}
 
 /* ---------- HERO ---------- */
-/* the backdrop keeps its size; the cards come up over it, 21px below the headline: 84 + two lines + 21 */
-.hero{position:relative;height:66cqw;margin-bottom:calc(105px + 2.32*var(--h) - 66cqw);overflow:hidden}
-.hero::before{ /* studio backdrop placeholder – covered by assets/hero.jpg when present */
-  content:"";position:absolute;inset:0;
-  background:
-   radial-gradient(40cqw 22cqw at 72cqw 14cqw,rgba(211,110,244,.22),transparent 70%),
-   radial-gradient(50cqw 18cqw at 56cqw 48cqw,rgba(110,244,211,.4),transparent 70%),
-   linear-gradient(90deg,transparent 0,transparent 38%,#1c2f2c 46%,#58766f 62%,#41605a 92%,transparent 100%);
-  -webkit-mask-image:linear-gradient(#000 0,#000 52%,transparent 82%);mask-image:linear-gradient(#000 0,#000 52%,transparent 82%)}
-.hero .heroimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top}
-.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 66%,rgba(3,7,6,.92))}
+/* the cards start 21px below the headline: 84 + two lines + 21 */
+.hero{position:relative;height:calc(105px + 2.32*var(--h))}
 
 /* top bar: logo and nav pill both 8px from the top edge; logo 5px from the left, pill docked to the right */
 .bar-top{position:absolute;z-index:5;top:8px;left:5px;right:0;display:flex;align-items:flex-start;justify-content:space-between}
 /* LCP sticker: stuck straight on the page, its shadow falls on what is behind it */
 .logo{line-height:0}
-.logo svg{height:55px;width:auto;overflow:visible;filter:drop-shadow(2px 3px 1px rgba(0,0,0,.55)) drop-shadow(5px 8px 5px rgba(0,0,0,.6))}
+.logo svg{height:55px;width:auto;overflow:visible;filter:drop-shadow(1px 2px 1px rgba(66,50,21,.34)) drop-shadow(3px 5px 5px rgba(66,50,21,.21))}
 .nav{display:flex;align-items:center;height:34px;padding:0 13px;font-family:var(--f-head);font-size:13px;font-weight:400;letter-spacing:.03em;
-  background:var(--card);border:1px solid var(--edge);border-right:0;border-radius:21px 0 0 21px;
-  -webkit-backdrop-filter:blur(13px) saturate(1.2);backdrop-filter:blur(13px) saturate(1.2);
-  box-shadow:0 8px 34px -13px var(--sh),inset 0 1px 0 var(--hi)}
+  background:var(--pnl);border:1px solid var(--edge);border-right:0;border-radius:21px 0 0 21px;box-shadow:0 8px 21px -13px var(--sh)}
 .nav a{display:flex;align-items:center;height:100%;padding:0 8px;color:var(--ink)}
 .nav a:hover{color:var(--color-2)}
 .nav i{width:1px;height:13px;background:var(--edge)}
 
 h1{position:absolute;z-index:3;left:50%;transform:translateX(-50%);text-align:center;top:84px;width:100%;white-space:nowrap;font-family:var(--f-head);font-weight:300;font-size:var(--h);line-height:1.16;letter-spacing:-.025em}
-h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(--color-3));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-weight:400}
+h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-weight:400}
 
 @media(min-width:987px){.page{--h:34px}}
-
-/* EXPLORE: hairline glass box with Tread corner brackets */
-.explore{position:absolute;z-index:3;left:50%;top:54.5cqw;transform:translateX(-50%);color:var(--ink);cursor:pointer;
-  padding:1.2cqw 3cqw;font-family:var(--f-head);font-size:max(13px,1.5cqw);font-weight:500;letter-spacing:.38em;text-indent:.38em;
-  background:rgba(8,20,19,.45);border:1px solid var(--edge);
-  -webkit-backdrop-filter:blur(13px);backdrop-filter:blur(13px);
-  box-shadow:0 13px 34px -13px var(--sh),0 0 34px -13px var(--glow),inset 0 1px 0 var(--hi);transition:border-color .2s,box-shadow .2s}
-.explore::before,.explore::after{content:"";position:absolute;width:.9cqw;height:.9cqw;min-width:8px;min-height:8px;border:0 solid var(--color-2);pointer-events:none;transition:all .2s}
-.explore::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px}
-.explore::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px}
-.explore:hover{border-color:var(--color-2);box-shadow:0 13px 34px -13px var(--sh),0 0 0 3px var(--glow),inset 0 1px 0 var(--hi)}
-.explore:hover::before,.explore:hover::after{width:1.6cqw;height:1.6cqw}
 
 /* ---------- BENTO GRID (same architecture) ---------- */
 .grid{--g:8px;position:relative;z-index:2;margin:0 5px;display:flex;gap:var(--g);
@@ -86,10 +57,10 @@ h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(
 .card.big{aspect-ratio:568/550}
 @media(min-width:987px){.grid{--g:21px}}
 
-/* each tile is a lit silver-glass slab with its own palette accent (--a) */
-.card{--a:var(--color-2);--r:.9cqw;position:relative;overflow:hidden;border:1px solid rgba(160,230,215,.45);border-radius:var(--r);padding:0;cursor:pointer;text-align:left;display:block;color:#0d1f1c;
-  background:linear-gradient(180deg,#f3f8f7,#d3dfdd);
-  box-shadow:0 21px 34px -21px var(--sh),0 0 0 0 transparent,inset 0 1px 0 #fff;
+/* each tile is a white card with its own palette accent (--a) */
+.card{--a:var(--color-2);--r:.9cqw;position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:var(--r);padding:0;cursor:pointer;text-align:left;display:block;color:#0d1f1c;
+  background:#fff;
+  box-shadow:0 13px 21px -13px var(--sh);
   transition:transform .25s ease,box-shadow .25s ease,border-color .25s}
 .grid .col:first-child .pair .card:nth-child(1){--a:var(--color-2)}
 .grid .col:first-child .pair .card:nth-child(2){--a:var(--color-3)}
@@ -97,8 +68,8 @@ h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(
 .grid .col:last-child>.card.big{--a:var(--color-4)}
 .grid .col:last-child .pair .card:nth-child(1){--a:var(--color-1)}
 .grid .col:last-child .pair .card:nth-child(2){--a:var(--color-3)}
-.card .art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9cqw;opacity:.32;filter:grayscale(1);
-  background:radial-gradient(60% 50% at 50% 55%,color-mix(in srgb,var(--a) 38%,transparent),transparent 72%)}
+.card .art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9cqw;opacity:.55;filter:grayscale(1);
+  background:radial-gradient(60% 50% at 50% 55%,color-mix(in srgb,var(--a) 21%,transparent),transparent 72%)}
 [hidden]{display:none!important}
 .card .photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .card h2{position:absolute;z-index:3;font-family:var(--f-head);font-weight:300;font-size:max(8px,3.1cqw);line-height:1;letter-spacing:.04em;text-transform:uppercase;color:#10211e}
@@ -107,25 +78,23 @@ h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(
 /* index chip + live dot, bottom-left of every tile */
 .card .n{position:absolute;z-index:3;left:6%;bottom:4%;display:inline-flex;align-items:center;gap:.6em;font-family:var(--f-head);font-weight:500;font-size:max(8px,1.05cqw);letter-spacing:.14em;color:#3b5a55;
   padding:.35em .8em;border-radius:987px;background:rgba(255,255,255,.6);border:1px solid rgba(40,90,80,.18);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.card .n::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--a);box-shadow:0 0 5px var(--a)}
+.card .n::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--a)}
 .big.br .n{left:5%}
 /* dock-style indicator bar + palette sweep along the bottom edge */
-.card .bar{position:absolute;z-index:4;left:50%;bottom:0;width:0;height:max(2px,.3cqw);transform:translateX(-50%);border-radius:2px 2px 0 0;background:var(--spectrum);box-shadow:0 0 8px var(--a);transition:width .28s ease}
+.card .bar{position:absolute;z-index:4;left:50%;bottom:0;width:0;height:max(2px,.3cqw);transform:translateX(-50%);border-radius:2px 2px 0 0;background:var(--spectrum);transition:width .28s ease}
 /* Tread corner brackets */
 .card::before,.card::after{content:"";position:absolute;z-index:4;width:1.3cqw;height:1.3cqw;min-width:8px;min-height:8px;border:0 solid var(--a);opacity:0;pointer-events:none;transition:opacity .2s,width .2s,height .2s}
 .card::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:var(--r)}
 .card::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:var(--r)}
-.card:hover,.card.on{transform:translateY(-.5cqw);border-color:var(--a);box-shadow:0 21px 55px -21px var(--sh),0 0 34px -8px var(--a),inset 0 1px 0 #fff}
+.card:hover,.card.on{transform:translateY(-.5cqw);border-color:var(--a);box-shadow:0 21px 34px -13px var(--sh)}
 .card:hover::before,.card:hover::after,.card.on::before,.card.on::after{opacity:1;width:1.9cqw;height:1.9cqw}
 .card:hover .bar,.card.on .bar{width:62%}
 .card:active{transform:translateY(-.15cqw)}
 
-/* ---------- DETAIL PANELS (existing homepage content folded into the cards) — Tread glass panels ---------- */
+/* ---------- DETAIL PANELS (existing homepage content folded into the cards) ---------- */
 /* one rule for the space between tiles and footer: 21px above and 21px below, whatever window is open, or none */
 .panels{position:relative;z-index:2;margin:0 5px}
-.panel{--r:max(13px,1.3cqw);position:relative;background:var(--pnl);border:1px solid var(--edge);border-radius:var(--r);padding:max(13px,3cqw);margin-top:21px;scroll-margin-top:21px;color:var(--ink);
-  box-shadow:0 21px 55px -13px var(--sh),0 0 34px -13px var(--glow),inset 0 1px 0 var(--hi);
-  -webkit-backdrop-filter:blur(21px) saturate(1.25);backdrop-filter:blur(21px) saturate(1.25)}
+.panel{--r:max(13px,1.3cqw);position:relative;background:var(--pnl);border:1px solid var(--edge);border-radius:var(--r);padding:max(13px,3cqw);margin-top:21px;scroll-margin-top:21px;color:var(--ink);box-shadow:0 21px 34px -21px var(--sh)}
 .panel:not([hidden]){animation:fpin .2s ease-out}
 @keyframes fpin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .panel::before,.panel::after{content:"";position:absolute;width:21px;height:21px;border:0 solid var(--color-2);pointer-events:none}
@@ -136,19 +105,19 @@ h1 .grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(
 .panel p b,.panel p i{color:var(--ink)}
 
 .search{display:flex;gap:8px;margin-top:max(13px,1.6cqw);max-width:70cqw;align-items:stretch}
-.search input{flex:1;min-width:0;min-height:55px;border-radius:13px;border:1px solid var(--edge);background:var(--tile);color:var(--ink);padding:8px 13px;font:inherit;font-size:13px;box-shadow:inset 0 1px 3px rgba(0,0,0,.4)}
-.search input::placeholder{color:#5f857b}
+.search input{flex:1;min-width:0;min-height:55px;border-radius:13px;border:1px solid var(--edge);background:var(--tile);color:var(--ink);padding:8px 13px;font:inherit;font-size:16px}
+.search input::placeholder{color:#6d7c77}
 .search input:focus{border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow);outline:0}
 .prim,.search button,.btn{border:1px solid transparent;border-radius:987px;min-height:55px;padding:0 max(21px,2.4cqw);cursor:pointer;
-  font-family:var(--f-head);font-weight:600;font-size:max(13px,1.2cqw);letter-spacing:.16em;color:#04130e;
-  background:linear-gradient(135deg,var(--color-1),var(--color-2));box-shadow:0 8px 21px -8px var(--glow),inset 0 1px 0 rgba(255,255,255,.5);transition:box-shadow .15s,transform .15s}
-.search button:hover,.btn:hover{box-shadow:0 0 0 3px var(--glow),inset 0 1px 0 rgba(255,255,255,.5)}
+  font-family:var(--f-head);font-weight:600;font-size:max(13px,1.2cqw);letter-spacing:.16em;color:#fff;
+  background:var(--color-2);box-shadow:0 8px 21px -8px var(--sh);transition:box-shadow .15s,transform .15s}
+.search button:hover,.btn:hover{box-shadow:0 0 0 3px var(--glow)}
 .search button:active,.btn:active{transform:translateY(1px)}
 .btn{display:inline-flex;align-items:center;margin-top:max(13px,1.6cqw)}
 
 .cats,.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:max(8px,1.4cqw);margin-top:max(13px,1.6cqw)}
-.cat,.pick{position:relative;background:var(--tile);border:1px solid var(--edge);border-radius:13px;box-shadow:inset 0 1px 0 var(--hi);transition:border-color .15s,box-shadow .15s}
-.cat:hover,.pick:hover{border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow),inset 0 1px 0 var(--hi)}
+.cat,.pick{position:relative;background:var(--tile);border:1px solid var(--edge);border-radius:13px;transition:border-color .15s,box-shadow .15s}
+.cat:hover,.pick:hover{border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow)}
 .cat{padding:max(13px,1.6cqw);font-family:var(--f-head);font-weight:400;font-size:max(13px,1.4cqw)}
 .cat span{display:block;font-size:max(21px,2.8cqw);margin-bottom:.5cqw;filter:saturate(.8)}
 a.cat{display:block}
@@ -161,13 +130,11 @@ a.cat{display:block}
 #featured-label{position:absolute;z-index:3;left:5%;right:5%;bottom:21%;width:fit-content;max-width:90%;padding:3px 8px;border-radius:21px;background:rgba(255,255,255,.86);font-size:13px;line-height:21px;color:#10211e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card.has h2{padding:3px 8px;border-radius:21px;background:rgba(255,255,255,.86)}
 
-.capa{display:flex;gap:max(13px,1.6cqw);align-items:flex-start}
-.capa .dot{flex:none;width:max(34px,4.2cqw);height:max(34px,4.2cqw);border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--f-head);font-weight:600;font-style:italic;color:#04130e;
-  background:conic-gradient(from 200deg,var(--color-1),var(--color-2),var(--color-3),var(--color-4),var(--color-1));box-shadow:0 0 21px -3px var(--color-3)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}.chips a{display:flex;align-items:center;min-height:44px;padding:0 13px;border:1px solid var(--edge);border-radius:21px;background:var(--tile);font-size:13px}.chips a:hover{border-color:var(--color-2)}
 
 footer{position:relative;z-index:2;margin:21px 11.2cqw 0;width:77.5cqw;padding:21px 0;border-top:1px solid var(--edge);color:var(--mut);font-size:max(13px,1.2cqw);display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}
 
-@media(prefers-reduced-motion:reduce){.card,.card .bar,.card::before,.card::after,.explore,.explore::before,.explore::after{transition:none}.panel:not([hidden]){animation:none}html{scroll-behavior:auto}.card:hover,.card.on{transform:none}}
+@media(prefers-reduced-motion:reduce){.card,.card .bar,.card::before,.card::after{transition:none}.panel:not([hidden]){animation:none}html{scroll-behavior:auto}.card:hover,.card.on{transform:none}}
 </style></head><body>
 <div class="bar-top">
   <a class="logo" href="/" aria-label="LOCAPA home"><svg viewBox="142 172 542 490" aria-hidden="true"><defs><linearGradient id="lcp0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f7dff"/><stop offset=".55" stop-color="#2553d9"/></linearGradient><linearGradient id="lcp1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb35c"/><stop offset=".55" stop-color="#f98d25"/></linearGradient><linearGradient id="lcp2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fe0c8"/><stop offset=".55" stop-color="#1db39e"/></linearGradient></defs><g fill="#16348f"><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(24 32)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(21 28)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(18 24)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(15 20)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(12 16)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(9 12)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(6 8)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(3 4)"/></g><g fill="#a9540a"><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(24 32)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(21 28)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(18 24)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(15 20)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(12 16)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(9 12)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(6 8)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(3 4)"/></g><g fill="#0c6d60"><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(24 32)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(21 28)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(18 24)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(15 20)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(12 16)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(9 12)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(6 8)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(3 4)"/></g><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" fill="url(#lcp0)" stroke="#fff" stroke-opacity=".38" stroke-width="5"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" fill="url(#lcp1)" stroke="#fff" stroke-opacity=".38" stroke-width="5"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" fill="url(#lcp2)" stroke="#fff" stroke-opacity=".38" stroke-width="5"/></svg></a>
@@ -177,7 +144,6 @@ footer{position:relative;z-index:2;margin:21px 11.2cqw 0;width:77.5cqw;padding:2
 
 <header class="hero">
   <h1>Find the part.<br><span class="grad">Close to home.</span></h1>
-  <a class="explore" href="#grid" hidden>EXPLORE</a>
 </header>
 
 <main>
@@ -212,7 +178,9 @@ footer{position:relative;z-index:2;margin:21px 11.2cqw 0;width:77.5cqw;padding:2
     <p id="none" hidden>No parts are live yet. Yours could be the first.</p><div class="picks" id="picks"></div><a class="btn" id="more" href="/find">SEE ALL PARTS</a></section>
 
   <section class="panel" id="capa" hidden><h3>Meet Capa</h3>
-    <div class="capa"><div class="dot">C</div><p>Your buyer-side assistant. Describe your vehicle and the part you need; Capa searches local listings and checks compatibility. <i>Coming soon.</i></p></div></section>
+    <p>Ask for a part, or have Capa list one for you. It can do everything you can do here, and it remembers your vehicle.</p>
+    <form class="search" action="/capa"><input name="q" maxlength="610" placeholder="What do you need?" aria-label="Ask Capa" autocomplete="off"><button>ASK</button></form>
+    <div class="chips"><a href="/capa?q=Find%20a%20part%20for%20my%20car">Find a part for my car</a><a href="/capa?q=I%20want%20to%20sell%20a%20part">Sell a part</a><a href="/capa">Open the chat</a></div></section>
 
   <section class="panel" id="sell" hidden><h3>Have parts to sell? List locally.</h3>
     <p>Take a photo, name your price. Buyers near you call or text.</p><a class="btn" href="/sell">LIST LOCALLY</a></section>
@@ -238,7 +206,6 @@ function openPanel(id){
   const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:'smooth',block:'start'});
 }
 document.querySelectorAll('[data-open]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();openPanel(el.dataset.open);}));
-document.querySelector('.explore').addEventListener('click',e=>{e.preventDefault();document.getElementById('grid').scrollIntoView({behavior:'smooth'});});
 /* Featured: the newest live parts, on the tile one after the other, and all of them in the panel */
 fetch('/api/parts').then(r=>r.ok?r.json():{parts:[]}).catch(()=>({parts:[]})).then(({parts})=>{const P=parts.slice(0,6);
  if(!P.length){$('none').hidden=false;$('more').textContent='SELL A PART';$('more').href='/sell';return}

@@ -315,7 +315,7 @@ export async function search(ctx, u) {
   const pageText = String(u.get("page") ?? "");
   const page = /^\d+$/.test(pageText) && 1 <= Number(pageText) && Number(pageText) <= 89 ? Number(pageText) : 1;
   const rows = await sql.query(
-    `SELECT p.id, p.title, p.make, p.model, p.from_year, p.to_year, p.price, p.county,
+    `SELECT p.id, p.title, p.category, p.make, p.model, p.from_year, p.to_year, p.price, p.county,
        (SELECT x.id FROM part_photos x WHERE x.part = p.id ORDER BY x.pos LIMIT 1) AS photo
      FROM parts p
      WHERE p.state = 'live'
@@ -331,7 +331,7 @@ export async function search(ctx, u) {
      JSON.stringify(years), JSON.stringify(words), (page - 1) * 21]);
   return {
     parts: rows.slice(0, 21).map((r) => ({
-      id: r.id, title: r.title, make: r.make, model: r.model,
+      id: r.id, title: r.title, category: r.category, make: r.make, model: r.model,
       from: Number(r.from_year), to: Number(r.to_year), price: Number(r.price), county: r.county,
       photo: r.photo ? `/photo/${r.photo}/small` : null,
     })),

@@ -1,12 +1,13 @@
 // LOCAPA Worker: the sellers' own page behind their phone's lock, the owner's approval desk, and the
 // buyers' open search. Cloudflare itself serves /, /sell, /desk, /find and /part from public/; this
-// Worker gets everything else: /api/sell/*, /api/desk*, /api/parts, /api/part, /photo/*, /health, and
+// Worker gets everything else: /api/sell/*, /api/desk*, /api/capa*, /api/parts, /api/part, /photo/*, /health, and
 // 404 for the rest.
 //
 // Settings, only ever in the Worker's secrets: DATABASE_URL (LOCAPA's own database), LOCAPA_SECRET (signs
 // the login cookie), and optionally EMAIL_KEY and EMAIL_ACCOUNT for sign-in links. The address comes from
 // the request. Without the database or the secret, selling answers 503 and the pages still work.
 import * as accounts from "./accounts.js";
+import * as capa from "./capa.js";
 import * as parts from "./parts.js";
 import { No } from "./accounts.js";
 
@@ -115,6 +116,16 @@ const cookie = (request) => {
 };
 const whose = (request, c) => accounts.read(c.env.LOCAPA_SECRET || "", cookie(request));
 const seller = async (request, c) => accounts.me(c, await whose(request, c));
+async function whoOrNull(request, c) {
+  // Capa's login is optional: a good cookie gives who, a missing or old one means visitor, not 401.
+  if (!(c.env.LOCAPA_SECRET && c.env.DATABASE_URL)) return null;
+  try {
+    return await seller(request, c);
+  } catch (e) {
+    if (e instanceof No) return null;
+    throw e;
+  }
+}
 
 // The doors that read a raw or small body themselves, because the login (and for the desk, the owner)
 // is checked before the body is read. Origin first, as everywhere.
@@ -204,6 +215,9 @@ const ROUTES = {
   "POST /api/sell/part/delete": (r, c) => sell(r, c, async (d) => parts.removePart(c, await seller(r, c), d)),
   "POST /api/sell/out": (r, c) => sell(r, c, () => ({}), { need: false }).then((resp) => gone(c, resp)),
   "POST /api/sell/delete": (r, c) => sell(r, c, async () => accounts.remove(c, await whose(r, c))).then((resp) => gone(c, resp)),
+  "GET /api/capa": (r, c) => sell(r, c, async () => capa.hello(c, await whoOrNull(r, c)), { need: false }),
+  "POST /api/capa": (r, c) => sell(r, c, async (d) => capa.talk(c, await whoOrNull(r, c), d), { most: 377 * 1024 }),
+  "POST /api/capa/forget": (r, c) => sell(r, c, async (d) => capa.forget(c, await seller(r, c), d)),
 };
 
 async function photo(request, c, pid, size) {

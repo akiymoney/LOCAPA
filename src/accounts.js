@@ -22,7 +22,7 @@ export class No extends Error {
 export const WAIT = 377; // seconds a question to a phone stays good
 export const MOST_WAITING = 2584; // questions kept at once; the oldest goes first
 export const DAYS = 34; // logged in on one device
-export const HOUR = { start: 55, join: 8, link: 8, mail: 3, photo: 89, studio: 55 }; // per internet address and hour; links per email, photos and studio per seller
+export const HOUR = { start: 55, join: 8, link: 8, mail: 3, photo: 89, studio: 55, capa: 89, capaVisitor: 21 }; // per internet address and hour; links per email, photos, studio and Capa per seller, Capa for visitors per address
 export const COOKIE = "locapa_seller";
 export const LINK = 13; // minutes a link from an email is good, once
 const AGAIN = "That took too long. Try again";
@@ -41,6 +41,11 @@ export const TABLES = [
   // The owner is switched on by hand in the database, never by any call here: emails are not checked
   // when an account is made, so no email may ever decide it either.
   "ALTER TABLE sellers ADD COLUMN IF NOT EXISTS owner boolean NOT NULL DEFAULT false",
+  // Capa's memory of a seller, in their account. Deleting the account removes its notes.
+  `CREATE TABLE IF NOT EXISTS seller_notes (id bigserial PRIMARY KEY,
+   seller text NOT NULL REFERENCES sellers(id) ON DELETE CASCADE,
+   note text NOT NULL, made timestamptz NOT NULL DEFAULT now())`,
+  "CREATE INDEX IF NOT EXISTS seller_notes_seller ON seller_notes (seller, id)",
 ];
 
 const ready = new Map(); // hashed database address -> true once the tables are made; never a promise, only the fact
@@ -110,6 +115,7 @@ async function calm(ctx, what, key) {
 }
 export const calmPhoto = (ctx, sellerId) => calm(ctx, "photo", "seller|" + sellerId);
 export const calmStudio = (ctx, sellerId) => calm(ctx, "studio", "seller|" + sellerId);
+export const calmCapa = (ctx, who) => who ? calm(ctx, "capa", "seller|" + who.id) : calm(ctx, "capaVisitor", ctx.address);
 export const isOwner = (v) => v === true || v === "t";
 
 async function ask(ctx, kind, data) {
