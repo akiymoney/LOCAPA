@@ -1,3 +1,7 @@
 /sell
   X-Frame-Options: DENY
   Cache-Control: private, no-store
+
+/desk
+  X-Frame-Options: DENY
+  Cache-Control: private, no-store

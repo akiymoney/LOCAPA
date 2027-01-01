@@ -22,7 +22,7 @@ export class No extends Error {
 export const WAIT = 377; // seconds a question to a phone stays good
 export const MOST_WAITING = 2584; // questions kept at once; the oldest goes first
 export const DAYS = 34; // logged in on one device
-export const HOUR = { start: 55, join: 8, link: 8, mail: 3, photo: 89 }; // per internet address and hour; links per email, photos per seller
+export const HOUR = { start: 55, join: 8, link: 8, mail: 3, photo: 89, studio: 55 }; // per internet address and hour; links per email, photos and studio per seller
 export const COOKIE = "locapa_seller";
 export const LINK = 13; // minutes a link from an email is good, once
 const AGAIN = "That took too long. Try again";
@@ -38,6 +38,9 @@ export const TABLES = [
   `CREATE TABLE IF NOT EXISTS seller_asked (id text PRIMARY KEY, kind text NOT NULL, data text NOT NULL, till bigint NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS seller_hits (what text NOT NULL, addr text NOT NULL, hour bigint NOT NULL,
    n integer NOT NULL DEFAULT 0, PRIMARY KEY (what, addr, hour))`,
+  // The owner is switched on by hand in the database, never by any call here: emails are not checked
+  // when an account is made, so no email may ever decide it either.
+  "ALTER TABLE sellers ADD COLUMN IF NOT EXISTS owner boolean NOT NULL DEFAULT false",
 ];
 
 const ready = new Map(); // hashed database address -> true once the tables are made; never a promise, only the fact
@@ -106,6 +109,8 @@ async function calm(ctx, what, key) {
   if (Number(rows[0].n) > HOUR[what]) throw new No(429, "That was a lot of tries. Wait an hour");
 }
 export const calmPhoto = (ctx, sellerId) => calm(ctx, "photo", "seller|" + sellerId);
+export const calmStudio = (ctx, sellerId) => calm(ctx, "studio", "seller|" + sellerId);
+export const isOwner = (v) => v === true || v === "t";
 
 async function ask(ctx, kind, data) {
   const sql = await open(ctx);
@@ -330,7 +335,7 @@ export async function join(ctx, d) {
     }
     throw e;
   }
-  return { id: was.id, round: 1, name: was.name, email: was.email, phone: was.phone };
+  return { id: was.id, round: 1, name: was.name, email: was.email, phone: was.phone, owner: false };
 }
 
 export async function enter(ctx, d) {
@@ -338,7 +343,7 @@ export async function enter(ctx, d) {
   const [a, uses] = await auth(ctx, d.auth);
   const key = b64(raw(d.id)), sig = raw(d.sig);
   const sql = await open(ctx);
-  const m = (await sql`SELECT m.id, m.name, m.email, m.phone, m.round, k.pub, k.uses
+  const m = (await sql`SELECT m.id, m.name, m.email, m.phone, m.round, m.owner, k.pub, k.uses
     FROM seller_keys k JOIN sellers m ON m.id = k.seller WHERE k.id = ${key}`)[0];
   if (!m || (d.user && hex(raw(d.user)) !== m.id)) throw new No(404, UNKNOWN);
   const k = await keyOf(raw(m.pub));
@@ -355,7 +360,7 @@ export async function enter(ctx, d) {
     const up = await sql`UPDATE seller_keys SET uses = ${uses} WHERE id = ${key} AND uses < ${uses} RETURNING id`;
     if (!up.length) throw new No(403, "That did not open. Try again");
   }
-  return { id: m.id, round: Number(m.round), name: m.name, email: m.email, phone: m.phone };
+  return { id: m.id, round: Number(m.round), name: m.name, email: m.email, phone: m.phone, owner: isOwner(m.owner) };
 }
 
 // ---- staying logged in: a signed note in a cookie that no script can read
@@ -378,9 +383,9 @@ export async function read(secret, cookie) {
 export async function me(ctx, who) {
   if (!who) throw new No(401, "Log in first");
   const sql = await open(ctx);
-  const m = (await sql`SELECT id, name, email, phone, round FROM sellers WHERE id = ${who[0]}`)[0];
+  const m = (await sql`SELECT id, name, email, phone, round, owner FROM sellers WHERE id = ${who[0]}`)[0];
   if (!m || Number(m.round) !== who[1]) throw new No(401, "Log in first"); // a new round ends every login of the old one
-  return { ...m, round: Number(m.round) };
+  return { ...m, round: Number(m.round), owner: isOwner(m.owner) };
 }
 export async function forgetPhotos(ctx, ids) {
   // Rows are already gone; now the files. The bucket deletes at most 1000 keys in one call, so they
@@ -408,6 +413,7 @@ export function shown(m) {
   const out = {};
   for (const k of ["name", "email", "fresh"]) if (k in m) out[k] = m[k];
   if (m.phone) out.phone = shownPhone(m.phone);
+  out.owner = isOwner(m.owner);
   return out;
 }
 
@@ -445,9 +451,9 @@ export async function linkOpen(ctx, d) {
       gone AS (DELETE FROM seller_links WHERE seller IN (SELECT seller FROM k) AND id <> ${await hide(d.link)} RETURNING id),
       f AS (INSERT INTO seller_links (id, seller, kind, till)
             SELECT ${await hide(fresh)}, seller, 'fresh', ${now() + LINK * 60} FROM k RETURNING id)
-    SELECT m.id, m.name, m.email, m.phone, m.round FROM sellers m WHERE m.id IN (SELECT seller FROM k)`;
+    SELECT m.id, m.name, m.email, m.phone, m.round, m.owner FROM sellers m WHERE m.id IN (SELECT seller FROM k)`;
   if (!rows.length) throw new No(403, "This link was used already, or its time is up. Ask for a new one");
-  return { ...rows[0], round: Number(rows[0].round), fresh }; // for the next minutes this page may change the keys
+  return { ...rows[0], round: Number(rows[0].round), owner: isOwner(rows[0].owner), fresh }; // for the next minutes this page may change the keys
 }
 async function freshSeller(ctx, d) {
   const sql = await open(ctx);
@@ -461,9 +467,9 @@ export async function lost(ctx, d) {
   const who = await freshSeller(ctx, d);
   const [, rows] = await sql.transaction([
     sql`DELETE FROM seller_keys WHERE seller = ${who}`,
-    sql`UPDATE sellers SET round = round + 1 WHERE id = ${who} RETURNING id, name, email, phone, round`,
+    sql`UPDATE sellers SET round = round + 1 WHERE id = ${who} RETURNING id, name, email, phone, round, owner`,
   ]);
-  return { ...rows[0], round: Number(rows[0].round) };
+  return { ...rows[0], round: Number(rows[0].round), owner: isOwner(rows[0].owner) };
 }
 export async function addStart(ctx, d) {
   await calm(ctx, "start", ctx.address);
@@ -487,6 +493,6 @@ export async function add(ctx, d) {
     }
     throw e;
   }
-  const m = (await sql`SELECT id, name, email, phone, round FROM sellers WHERE id = ${was.id}`)[0];
-  return { ...m, round: Number(m.round) };
+  const m = (await sql`SELECT id, name, email, phone, round, owner FROM sellers WHERE id = ${was.id}`)[0];
+  return { ...m, round: Number(m.round), owner: isOwner(m.owner) };
 }
