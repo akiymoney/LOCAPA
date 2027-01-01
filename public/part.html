@@ -11,6 +11,7 @@ main{padding-bottom:144px}
 #at{position:absolute;right:13px;bottom:13px;padding:0 13px;border-radius:21px;background:rgba(16,33,30,.8);color:#fff;font:500 13px/26px var(--f-head);pointer-events:none}
 .price{margin-top:21px;font-family:var(--f-head);font-weight:600;font-size:34px;line-height:1.16}h1{margin-top:5px;font-size:21px;font-weight:400;letter-spacing:0;line-height:1.4}
 dl{margin-top:21px;border-top:1px solid var(--edge)}dl div{display:flex;justify-content:space-between;gap:21px;padding:13px 0;border-bottom:1px solid var(--edge)}dt{flex:none;color:var(--mut)}dd{margin:0;text-align:right;overflow-wrap:anywhere}#note{margin-top:21px;white-space:pre-line;overflow-wrap:anywhere}
+#uber h2{font-family:var(--f-head);font-weight:500;font-size:21px;line-height:1.3}#uber ol{margin-top:13px;padding-left:21px}#uber li{padding-left:5px}#uber li+li{margin-top:8px}#uber .btn{margin:13px 0 0}
 .reach{position:fixed;z-index:4;left:0;right:0;bottom:0;padding:13px 21px calc(13px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 34%)}.reach div{display:flex;gap:8px;max-width:568px;margin:auto}.reach .btn{margin:0}
 </style></head><body>
 <div class="bar-top">
@@ -21,7 +22,9 @@ dl{margin-top:21px;border-top:1px solid var(--edge)}dl div{display:flex;justify-
   <div id="part" hidden><div class="pics"><div class="reel" id="reel" tabindex="0" aria-label="Photos. Open one to see it larger"></div><span id="at" hidden></span></div>
     <p class="price" id="price"></p><h1 id="title"></h1>
     <dl><div><dt>Fits</dt><dd id="fits"></dd></div><div><dt>Category</dt><dd id="category"></dd></div><div><dt>County</dt><dd id="county"></dd></div><div><dt>Seller</dt><dd id="seller"></dd></div><div><dt>Phone</dt><dd id="phone"></dd></div></dl>
-    <p id="note"></p><div class="reach"><div><a class="btn line" id="text">Text</a><a class="btn" id="call">Call</a></div></div></div>
+    <p id="note"></p>
+    <div class="box" id="uber" hidden><h2>Get it by Uber</h2><ol><li>Text the seller. Agree on how to pay and where to pick it up.</li><li>In Uber, choose Courier. Pickup is the seller, drop-off is you. You pay Uber.</li><li>The seller hands it to the driver, and you follow it on the map.</li></ol>
+      <p class="hint">You pay before you hold the part, so ask for a short video first. Uber does not insure it.</p><div class="two"><a class="btn line" id="arrange">Text seller</a><a class="btn" href="https://m.uber.com/go/connect/" target="_blank" rel="noopener">Open Uber</a></div></div><div class="reach"><div><a class="btn line" id="text">Text</a><a class="btn" id="call">Call</a></div></div></div>
   <div id="gone" hidden><h1 style="font-size:34px;font-weight:300" id="sorry"></h1><a class="btn" href="/find">See other parts</a></div>
 </main>
 <script src="/view.js"></script>
@@ -36,6 +39,7 @@ $('back').onclick=e=>{if(document.referrer.startsWith(location.origin+'/')&&hist
  $('category').textContent=p.category;$('county').textContent=p.county;$('seller').textContent=p.seller;$('phone').textContent=p.phone;$('note').textContent=p.note;
  const n='+1'+p.phone.replace(/\D/g,'');$('call').href='tel:'+n;$('text').href='sms:'+n+'?&body='+encodeURIComponent('Hi, I saw your '+p.title+' for $'+p.price+' on LOCAPA. Is it still there?');
  const pic=()=>Math.round($('reel').scrollLeft/$('reel').clientWidth),open=i=>view(p.photos,i,p.title,n=>{$('reel').scrollLeft=n*$('reel').clientWidth});
+ if(p.uber){$('uber').hidden=false;$('arrange').href='sms:'+n+'?&body='+encodeURIComponent('Hi, I want your '+p.title+' for $'+p.price+' on LOCAPA. Can I send an Uber to pick it up? How would you like to be paid, and could you send a short video of it first?')}
  $('reel').append(...p.photos.map((x,i)=>Object.assign(new Image(),{src:x,alt:p.title+', photo '+(i+1),onclick(){open(i)}})));$('reel').onkeydown=e=>{if(e.key==='Enter')open(pic())};$('part').hidden=false;
  if(p.photos.length>1){const at=()=>{$('at').textContent=pic()+1+' / '+p.photos.length};$('at').hidden=false;at();$('reel').onscroll=at}})();
 </script></body></html>
