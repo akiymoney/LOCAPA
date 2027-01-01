@@ -4,35 +4,9 @@
 <title>Sell your parts | LOCAPA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/look.css">
 <style>
-/* same look as the homepage. sizes: 3 5 8 13 21 34 55 89 144 233 377 610 */
-:root{--color-1:#8FF46E;--color-2:#6EF4D3;--color-3:#D36EF4;--color-4:#F46E90;--ink:#eafaf6;--mut:#8db5ab;--pnl:rgba(8,20,19,.9);--tile:rgba(110,244,211,.06);--edge:rgba(110,244,211,.22);--hi:rgba(210,255,244,.1);--sh:rgba(0,0,0,.6);--glow:rgba(110,244,211,.38);
-  --f-head:"Sora","Manrope",system-ui,sans-serif;--f-body:"Manrope","Avenir Next",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark}
-*{margin:0;box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-body{min-height:100svh;color:var(--ink);font:500 16px/1.6 var(--f-body);background:
-  radial-gradient(987px 610px at 12% -8%,rgba(110,244,211,.2),transparent 65%),radial-gradient(987px 377px at 100% 4%,rgba(211,110,244,.14),transparent 60%),
-  linear-gradient(rgba(110,244,211,.045) 1px,transparent 1px) 0 0/34px 34px,linear-gradient(90deg,rgba(110,244,211,.045) 1px,transparent 1px) 0 0/34px 34px,linear-gradient(165deg,#07100f,#030706);background-attachment:fixed}
-a{color:inherit}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--color-2);outline-offset:3px}h1:focus{outline:0}
-.bar-top{position:absolute;z-index:5;top:5px;left:5px;right:0;display:flex;align-items:center;justify-content:space-between}
-.logo{line-height:0}.logo svg{height:55px;width:auto;overflow:visible;filter:drop-shadow(2px 3px 1px rgba(0,0,0,.55)) drop-shadow(5px 8px 5px rgba(0,0,0,.6))}
-.nav{height:34px;padding:0 21px;font-family:var(--f-head);font-size:13px;background:rgba(14,32,30,.62);border:1px solid var(--edge);border-right:0;border-radius:21px 0 0 21px;box-shadow:0 8px 34px -13px var(--sh),inset 0 1px 0 var(--hi)}
-main{max-width:610px;margin:auto;padding:89px 21px 55px}
 section{display:none}body[data-view=about] [data-screen=about],body[data-view=new] [data-screen=new],body[data-view=unlock] [data-screen=unlock],body[data-view=mail] [data-screen=mail],body[data-view=link] [data-screen=link],body[data-view=lost] [data-screen=lost],body[data-view=me] [data-screen=me],body[data-view=part] [data-screen=part]{display:block}
-h1{font-family:var(--f-head);font-weight:300;font-size:34px;line-height:1.16;letter-spacing:-.025em;overflow-wrap:anywhere}
-.grad{background:linear-gradient(90deg,var(--color-1),var(--color-2) 55%,var(--color-3));-webkit-background-clip:text;background-clip:text;color:transparent}
-.soft{margin-top:13px;color:var(--mut)}
-.btn{display:block;width:100%;min-height:55px;margin-top:21px;padding:0 21px;border:0;border-radius:987px;font-family:var(--f-head);font-weight:600;letter-spacing:.05em;color:#04130e;background:linear-gradient(135deg,var(--color-1),var(--color-2));box-shadow:0 8px 21px -8px var(--glow),inset 0 1px 0 rgba(255,255,255,.5)}
-.btn.line{color:var(--ink);background:var(--tile);box-shadow:inset 0 0 0 1px var(--edge)}.btn:disabled{opacity:.55;cursor:default}.btn+.btn{margin-top:13px}
-.text{min-height:44px;padding:0;border:0;background:none;color:var(--color-2);font-weight:600;text-align:left}.text+.text{margin-left:21px}
-.say{min-height:26px;margin-top:13px;color:#ffd166}
-label,.lab{display:block;margin-top:21px;font-family:var(--f-head);font-size:13px;color:var(--mut)}
-input,select,textarea{width:100%;min-height:55px;margin-top:5px;padding:13px;border:1px solid var(--edge);border-radius:13px;background-color:#0a1917;box-shadow:inset 0 1px 3px rgba(0,0,0,.4)}
-textarea{min-height:89px;resize:vertical;display:block}input::placeholder,textarea::placeholder{color:#6d958a}input:focus,select:focus,textarea:focus{outline:0;border-color:var(--color-2);box-shadow:0 0 0 3px var(--glow)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:13px}.hint{margin-top:5px;font-size:13px;color:var(--mut)}
-/* glass box with the corner brackets */
-.box{position:relative;margin-top:21px;padding:13px;border:1px solid var(--edge);border-radius:13px;background:var(--pnl);box-shadow:0 21px 34px -21px var(--sh),inset 0 1px 0 var(--hi)}
-.box::before,.box::after{content:"";position:absolute;width:21px;height:21px;border:0 solid var(--color-2);pointer-events:none}
-.box::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:13px}.box::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:13px}
 .mine{display:grid;grid-template-columns:89px 1fr;gap:13px}.mine img{width:89px;height:89px;object-fit:cover;border-radius:8px;background:#0a1917}.mine b{display:block;font-family:var(--f-head);font-weight:500;line-height:1.3}.mine p{font-size:13px;color:var(--mut)}
 .st{display:inline-flex;align-items:center;gap:8px;margin-top:5px;font-family:var(--f-head);font-size:13px;color:var(--c)}.st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
 .acts{grid-column:1/-1;border-top:1px solid var(--edge)}
@@ -40,11 +14,9 @@ textarea{min-height:89px;resize:vertical;display:block}input::placeholder,textar
 .pic button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:none}.pic button::before{content:"×";display:grid;place-items:center;width:26px;height:26px;margin:auto;border-radius:50%;background:rgba(3,7,6,.8);font-size:21px;line-height:1}
 .pic i{position:absolute;left:5px;bottom:5px;padding:0 8px;border-radius:21px;background:rgba(3,7,6,.8);font:500 13px/21px var(--f-head)}
 .add{position:relative;display:grid;place-items:center;aspect-ratio:1;margin:0;border:1px dashed var(--color-2);border-radius:8px;background:var(--tile);color:var(--color-2);font-size:13px;text-align:center;cursor:pointer}.add b{display:block;font-size:34px;font-weight:300;line-height:1}.add input{position:absolute;inset:0;min-height:0;margin:0;opacity:0;cursor:pointer}.add:focus-within{outline:2px solid var(--color-2);outline-offset:3px}
-.money{position:relative}.money::before{content:"$";position:absolute;left:13px;top:5px;line-height:55px;color:var(--mut)}.money input{padding-left:34px}
-.foot{margin-top:34px;padding-top:8px;border-top:1px solid var(--edge)}
 </style></head><body data-view="about">
 <div class="bar-top">
-  <a class="logo" href="/" aria-label="LOCAPA home"><svg viewBox="142 172 542 490" aria-hidden="true"><defs><linearGradient id="lcp0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f7dff"/><stop offset=".55" stop-color="#2553d9"/></linearGradient><linearGradient id="lcp1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb35c"/><stop offset=".55" stop-color="#f98d25"/></linearGradient><linearGradient id="lcp2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fe0c8"/><stop offset=".55" stop-color="#1db39e"/></linearGradient></defs><g fill="#16348f"><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(24 32)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(21 28)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(18 24)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(15 20)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(12 16)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(9 12)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(6 8)"/><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" transform="translate(3 4)"/></g><g fill="#a9540a"><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(24 32)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(21 28)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(18 24)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(15 20)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(12 16)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(9 12)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(6 8)"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" transform="translate(3 4)"/></g><g fill="#0c6d60"><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(24 32)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(21 28)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(18 24)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(15 20)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(12 16)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(9 12)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(6 8)"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" transform="translate(3 4)"/></g><path d="M211 175H288L226 526Q222 552 247 552H387L375 627H208Q136 627 147 553Z" fill="url(#lcp0)" stroke="#fff" stroke-opacity=".38" stroke-width="5"/><path d="M573 263Q590 175 515 175H400Q322 175 311 252L278 440Q266 522 345 522H392L405 456H372Q350 456 353 435L380 268Q384 241 410 241H480Q500 241 500 263Z" fill="url(#lcp1)" stroke="#fff" stroke-opacity=".38" stroke-width="5"/><path d="M415 292H590Q668 292 655 372L644 440Q630 522 550 522H499L484 627H411L438 456H543Q568 456 572 432L580 385Q584 358 557 358H403Z" fill="url(#lcp2)" stroke="#fff" stroke-opacity=".38" stroke-width="5"/></svg></a>
+  <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
   <button type="button" class="nav" id="back" hidden>back</button>
 </div>
 <main>
@@ -78,21 +50,32 @@ textarea{min-height:89px;resize:vertical;display:block}input::placeholder,textar
   <form id="partform" novalidate><p class="lab">Photos, up to 5</p><div class="pics" id="pics"><label class="add" id="add"><span><b>+</b>Add photo</span><input type="file" id="file" accept="image/*" multiple aria-label="Add photos"></label></div>
   <label for="title">What is it?</label><input id="title" maxlength="55" placeholder="Alternator">
   <label for="cat">Category</label><select id="cat"></select>
-  <label for="make">Fits which vehicle?</label><div class="two"><input id="make" maxlength="34" placeholder="Ford" aria-label="Make"><input id="model" maxlength="34" placeholder="F-150" aria-label="Model"></div>
+  <label for="make">Fits which vehicle?</label><div class="two"><select id="make" aria-label="Make"></select><select id="model" aria-label="Model"></select></div>
+  <div class="two" id="other" hidden><input id="make2" maxlength="34" placeholder="Which make?" aria-label="Which make?"><input id="model2" maxlength="34" placeholder="Which model?" aria-label="Which model?"></div>
   <div class="two"><div><label for="from">From year</label><input id="from" inputmode="numeric" maxlength="4" placeholder="2015"></div><div><label for="to">To year</label><input id="to" inputmode="numeric" maxlength="4" placeholder="2020"></div></div>
   <div class="two"><div><label for="price">Price</label><div class="money"><input id="price" inputmode="numeric" maxlength="6" placeholder="89"></div></div><div><label for="county">County</label><select id="county"></select></div></div>
   <label for="note">Anything a buyer should know? (optional)</label><textarea id="note" maxlength="233" placeholder="Pulled from a running truck. Small scratch on the housing."></textarea>
   <p class="say" role="status"></p><button class="btn" id="send"></button><p class="hint">We look at every part before it goes live.</p></form></section>
 </main>
+<script src="/cars.js"></script>
 <script>
 'use strict';
 const $=i=>document.getElementById(i),B=document.body,ua=navigator.userAgent;
 const phone=/Android|iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),inside=/Instagram|FBAN|FBAV|FB_IAB|TikTok|musical_ly|Snapchat|LinkedInApp/.test(ua),able=()=>!inside&&!!(window.PublicKeyCredential&&navigator.credentials);
-const CATS=['Engines','Transmissions','Body panels','Lights','Electrical','Interior','Wheels & tires','Suspension & brakes','Cooling & A/C'],COUNTIES=['Harris','Brazoria','Chambers','Fort Bend','Galveston','Liberty','Montgomery','Waller'],MOST=5;
+const MOST=5,OTHER='Other';
 let who=null,turn=0,quit=null,doing='open',fresh='',token='',pics=[],editing='',after='';
 const make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o||{});e.append(...k.filter(Boolean));return e},text=(t,f)=>make('button',{type:'button',className:'text',textContent:t,onclick:f});
 const say=t=>document.querySelectorAll('.say').forEach(e=>{e.textContent=t||''});
-for(const [id,first,all] of [['cat','Pick one',CATS],['county','Pick one',COUNTIES]])$(id).append(make('option',{value:'',textContent:first}),...all.map(v=>make('option',{value:v,textContent:v})));
+for(const [id,first,all] of [['cat','Pick one',CATS.map(c=>c[1])],['county','Pick one',COUNTIES]])$(id).append(make('option',{value:'',textContent:first}),...all.map(v=>make('option',{value:v,textContent:v})));
+
+/* make and model come from the list, so buyers find them. What is missing is typed under Other */
+const fill=(id,first,all)=>$(id).replaceChildren(make('option',{value:'',textContent:first}),...all.map(v=>make('option',{value:v,textContent:v}))),same=(all,v)=>all.find(x=>x.toLowerCase()===v.trim().toLowerCase());
+fill('make','Make',[...Object.keys(CARS),OTHER]);
+function models(){const m=$('make').value;fill('model','Model',m===OTHER?[OTHER]:m?[...CARS[m],OTHER]:[]);if(m===OTHER)$('model').value=OTHER;$('model').disabled=!m;others()}
+function others(){const a=$('make').value===OTHER,b=$('model').value===OTHER;$('make2').hidden=!a;$('model2').hidden=!b;$('other').hidden=!a&&!b;$('other').style.gridTemplateColumns=a&&b?'':'1fr'}
+$('make').onchange=models;$('model').onchange=others;
+function setCar(a,b){const m=same(Object.keys(CARS),a);$('make').value=m||(a?OTHER:'');$('make2').value=m?'':a;models();const n=m&&same(CARS[m],b);if(b)$('model').value=n||OTHER;$('model2').value=n?'':b;others()}
+function car(){const a=$('make').value===OTHER?$('make2').value.trim():$('make').value,m=same(Object.keys(CARS),a)||a,b=$('model').value===OTHER?$('model2').value.trim():$('model').value;return[m,CARS[m]&&same(CARS[m],b)||b]}
 
 /* one page, one screen at a time. The phone's own back button works too */
 const UP={new:'about',unlock:'about',mail:'about',part:'me'};
@@ -147,7 +130,7 @@ $('out').onclick=()=>leave('out');$('del').onclick=()=>{if(confirm('Delete your 
 
 /* one part. Photos are made small here, before they leave the phone; that also removes where they were taken */
 function start(p){editing=p?p.id:'';pics=p?p.photos.map(x=>({id:x.id,see:x.small})):[];$('phead').textContent=p?'Edit your part':'Sell a part';$('send').textContent=p?'Send the change':'Send it in';
- for(const k of ['title','make','model','from','to','price','note'])$(k).value=p?p[k]:'';$('cat').value=p?p.category:'';$('county').value=p?p.county:who.parts[0]?who.parts[0].county:'';draw();show('part')}
+ for(const k of ['title','from','to','price','note'])$(k).value=p?p[k]:'';setCar(p?p.make:'',p?p.model:'');$('cat').value=p?p.category:'';$('county').value=p?p.county:who.parts[0]?who.parts[0].county:'';draw();show('part')}
 function draw(){for(const e of $('pics').querySelectorAll('.pic'))e.remove();$('add').before(...pics.map((p,n)=>{const x=make('button',{type:'button',onclick(){pics.splice(n,1);draw()}});x.setAttribute('aria-label','Remove photo '+(n+1));return make('div',{className:'pic'},make('img',{src:p.see,alt:'Photo '+(n+1)}),n?null:make('i',{textContent:'Cover'}),x)}));$('add').hidden=pics.length>=MOST}
 async function shrink(i,side,most){const s=Math.min(1,side/Math.max(i.naturalWidth,i.naturalHeight)),c=make('canvas',{width:Math.max(1,Math.round(i.naturalWidth*s)),height:Math.max(1,Math.round(i.naturalHeight*s))}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(i,0,0,c.width,c.height);
  let q=.8,d;do{d=await new Promise(f=>c.toBlob(f,'image/jpeg',q));if(!d)throw 0;q-=.1}while(d.size>most*1024&&q>.3);return d}
@@ -155,12 +138,12 @@ async function shrink(i,side,most){const s=Math.min(1,side/Math.max(i.naturalWid
 async function upload(p){const f=new FormData();f.append('big',p.big,'big.jpg');f.append('small',p.small,'small.jpg');p.id=(await ask('photo',f)).id}
 $('file').onchange=async()=>{const all=[...$('file').files];$('file').value='';say('');for(const f of all){if(pics.length>=MOST){say('Five photos is the most');break}
   const u=URL.createObjectURL(f),i=new Image();try{i.src=u;await i.decode();const small=await shrink(i,377,55),big=await shrink(i,987,377);pics.push({big,small,see:URL.createObjectURL(small)})}catch(e){say('Could not open '+f.name)}URL.revokeObjectURL(u);draw()}};
-$('partform').onsubmit=async e=>{e.preventDefault();const v=k=>$(k).value.trim(),year=k=>/^\d{4}$/.test(v(k))&&+v(k)>=1900&&+v(k)<=new Date().getFullYear()+2,cash=v('price').replace(/[$,\s]/g,'');if(year('from')&&!v('to'))$('to').value=v('from');
- const bad=!pics.length?['file','Add a photo first']:!v('title')?['title','What part is it?']:!v('cat')?['cat','Pick a category']:!v('make')?['make','Which make does it fit?']:!v('model')?['model','Which model does it fit?']:!year('from')?['from','The first year it fits, like 2015']:!year('to')||+v('to')<+v('from')?['to','The last year it fits, like 2020']:!/^[1-9]\d{0,4}$/.test(cash)?['price','A price in whole dollars, please']:!v('county')?['county','Pick your county']:null;
+$('partform').onsubmit=async e=>{e.preventDefault();const v=k=>$(k).value.trim(),year=k=>/^\d{4}$/.test(v(k))&&+v(k)>=1900&&+v(k)<=new Date().getFullYear()+2,[mk,md]=car(),cash=v('price').replace(/[$,\s]/g,'');if(year('from')&&!v('to'))$('to').value=v('from');
+ const bad=!pics.length?['file','Add a photo first']:!v('title')?['title','What part is it?']:!v('cat')?['cat','Pick a category']:!mk?[$('make').value===OTHER?'make2':'make','Which make does it fit?']:!md?[$('model').value===OTHER?'model2':'model','Which model does it fit?']:!year('from')?['from','The first year it fits, like 2015']:!year('to')||+v('to')<+v('from')?['to','The last year it fits, like 2020']:!/^[1-9]\d{0,4}$/.test(cash)?['price','A price in whole dollars, please']:!v('county')?['county','Pick your county']:null;
  if(bad){say(bad[1]);$(bad[0]).focus();return}
  const b=$('send'),t=b.textContent;b.disabled=true;
  try{for(const [n,p] of pics.entries())if(!p.id){b.textContent='Photo '+(n+1)+' of '+pics.length;await upload(p)}
-  b.textContent='Sending…';mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:v('make'),model:v('model'),from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),photos:pics.map(p=>p.id)}))}
+  b.textContent='Sending…';mine_(await ask('part',{id:editing,title:v('title'),category:v('cat'),make:mk,model:md,from:+v('from'),to:+v('to'),price:+cash,county:v('county'),note:v('note'),photos:pics.map(p=>p.id)}))}
  catch(x){if(x.status===401){after='part';unlock('open')}else say(x.message)}b.disabled=false;b.textContent=t};
 
 /* arriving: from an email link, or already logged in */
