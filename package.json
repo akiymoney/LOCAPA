@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/test_sell.mjs"
+    "test": "node --import ./test/cloudflare.mjs test/test_sell.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2"

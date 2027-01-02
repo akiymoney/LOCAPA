@@ -1,11 +1,13 @@
+import { DurableObject } from "cloudflare:workers";
+
 // Who is here now, one Durable Object per seller. Hibernating WebSockets only, so an open chat
 // that is silent costs nothing. A socket says which side it is (seller, buyer, watcher) and, for
 // a buyer, their peer mark; never a seller's or buyer's id. Lines only come in through the
 // Worker (POST /api/chat/say); anything a page sends except its ping is ignored.
-export class Live {
+// It must extend DurableObject: without it Cloudflare refuses who(), line(), gone() and bye() from the Worker.
+export class Live extends DurableObject {
   constructor(ctx, env) {
-    this.ctx = ctx;
-    this.env = env;
+    super(ctx, env);
     // The page pings every 34 seconds; answering here does not wake the object.
     if (typeof WebSocketRequestResponsePair !== "undefined" && ctx.setWebSocketAutoResponse) {
       ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));

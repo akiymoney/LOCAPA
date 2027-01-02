@@ -1666,6 +1666,33 @@ let theirs;
   ok(watcher.closed, "bye closes every socket");
 }
 
+// chat on Cloudflare's own runtime with the real LIVE binding: a stand-in cannot tell whether the
+// Worker can really call who(), line(), gone() and bye() on the object
+{
+  const sId = "9".repeat(32), ready = async (what) => {
+    for (let i = 0; i < 50; i++) { if (what()) return true; await new Promise((r) => setTimeout(r, 100)); }
+    return false;
+  };
+  await sql("INSERT INTO sellers (id, name, email, phone) VALUES ($1, 'Real Shop', 'real@shop.example', '7135550139')", [sId]);
+  await sql(`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, state)
+             VALUES ('chatreal', $1, 'Realwidget', 'Electrical', 'Ford', 'F-150', 2015, 2020, 55, 'Harris', 'live')`, [sId]);
+  const seller = `${A.COOKIE}=${await A.note("test-secret", { id: sId, round: 1 })}`;
+  const heard = [];
+  const ws = new WebSocket(one.base.replace("http", "ws") + "/api/live", { headers: { Origin: one.base, Cookie: seller } });
+  ws.addEventListener("message", (e) => { if (e.data !== "pong") heard.push(JSON.parse(e.data)); });
+  ok(await ready(() => ws.readyState === 1), "the seller's line opens");
+  const said = await req(one.base, "/api/chat/say", { body: { part: "chatreal", name: "Marcus", text: "One or the pair?", key: "realkey2" } });
+  eq(said.status, 200, "the buyer writes");
+  const chat = (await sql("SELECT id FROM chats WHERE part = 'chatreal'"))[0].id;
+  ok(await ready(() => heard.some((m) => m.t === "line" && m.chat === chat)), "the line reaches the seller live");
+  const buyer = said.headers.get("set-cookie").split(";")[0];
+  const seen = (await req(one.base, `/api/chat?id=${chat}`, { cookie: buyer })).json;
+  eq(seen.chat.live, true, "the buyer sees that the seller is here");
+  await req(one.base, "/api/chat/delete", { body: { id: chat }, cookie: buyer });
+  ok(await ready(() => heard.some((m) => m.t === "gone" && m.chat === chat)), "a deleted chat leaves the seller's screen");
+  ws.close();
+}
+
 // the files it ships as
 {
   const wrangler = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
