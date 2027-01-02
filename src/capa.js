@@ -12,6 +12,7 @@
 // a person writes is ever logged, only an error's name, as elsewhere.
 import { No, calmCapa, open } from "./accounts.js";
 import * as parts from "./parts.js";
+import * as chat from "./chat.js";
 import { MODEL, READ, READY, WRITE, keep, words } from "./capa-words.js";
 
 const MOST_NOTES = 34, MOST_ACTS = 5, MOST_CALLS = 5;
@@ -124,7 +125,7 @@ function checkedPart(fields) {
   }
 }
 
-export async function talk(ctx, who, d) {
+export async function talk(ctx, who, d, me = null) {
   const body = cleaned(d);
   if (!ctx.env.AI || typeof ctx.env.AI.run !== "function") throw new No(503, RESTING);
   await calmCapa(ctx, who); // 89 an hour per seller, 21 per address for visitors, counted like the others
@@ -203,7 +204,7 @@ export async function talk(ctx, who, d) {
     }
     messages.push({ role: "assistant", content: message.content ?? "", tool_calls: calls });
     for (const one of calls) {
-      const result = await runTool(ctx, who, body, allowed, state, one);
+      const result = await runTool(ctx, who, body, allowed, state, one, me);
       messages.push({ role: "tool", tool_call_id: one.id, content: JSON.stringify(result) });
     }
   }
@@ -232,7 +233,7 @@ export async function talk(ctx, who, d) {
 }
 
 // ---- one tool call: reading runs here, writing is only checked and put in acts
-async function runTool(ctx, who, body, allowed, state, one) {
+async function runTool(ctx, who, body, allowed, state, one, me) {
   const name = one?.function?.name;
   if (!allowed.has(name)) return { error: "You cannot do that" };
   let args = one.function.arguments;
@@ -242,7 +243,7 @@ async function runTool(ctx, who, body, allowed, state, one) {
   if (!args || typeof args !== "object" || Array.isArray(args)) args = {};
   args = numified(args);
   try {
-    return await tool(ctx, who, body, state, name, args);
+    return await tool(ctx, who, body, state, name, args, me);
   } catch (e) {
     // Errors go back to the model, in plain words, never to the page.
     if (e instanceof No) return { error: e.text };
@@ -258,7 +259,7 @@ async function ownPart(ctx, who, id) {
   return found;
 }
 
-async function tool(ctx, who, body, state, name, args) {
+async function tool(ctx, who, body, state, name, args, me) {
   const act = (a) => {
     if (state.acts.length >= MOST_ACTS) throw new No(400, "That is enough for one message");
     state.acts.push(a);
@@ -337,13 +338,37 @@ async function tool(ctx, who, body, state, name, args) {
       const p = await ownPart(ctx, who, args.id);
       return act({ do: name, id: p.id, part: partOf(p), have: haveOf(p.photos) });
     }
-    case "text_seller": {
+    case "my_chats": {
+      const { chats } = await chat.list(ctx, me, 13);
+      return { chats: chats.map((c) => ({
+        chat: c.id, name: c.name, part: c.title,
+        last: c.last ? c.last.text : null, new: c.new, live: c.live,
+      })) };
+    }
+    case "open_chat": {
+      const got = await chat.one(ctx, me, new URLSearchParams({ id: typeof args.chat === "string" ? args.chat : "" }));
+      return { name: got.chat.name, part: got.chat.title,
+               lines: got.lines.slice(-13).map((l) => ({
+                 from: l.mine ? "you" : got.chat.name, text: l.text })) };
+    }
+    case "write_seller": {
       const message = typeof args.message === "string" ? args.message.trim() : "";
-      if (!(1 <= message.length && message.length <= 377)) {
+      if (!(1 <= message.length && message.length <= 610)) {
         throw new No(400, "Write a short message first");
       }
       const p = await parts.detail(ctx, typeof args.id === "string" ? args.id : ""); // live only
-      return act({ do: name, part: partOf(p), seller: p.seller, phone: p.phone, message });
+      await chat.one(ctx, me, new URLSearchParams({ part: p.id })); // own part: 409
+      return act({ do: "write", part: { ...partOf(p), id: p.id }, to: p.seller, message, need: !me });
+    }
+    case "reply": {
+      const message = typeof args.message === "string" ? args.message.trim() : "";
+      if (!(1 <= message.length && message.length <= 610)) {
+        throw new No(400, "Write a short message first");
+      }
+      const got = await chat.one(ctx, me, new URLSearchParams({ id: typeof args.chat === "string" ? args.chat : "" }));
+      return act({ do: "write", chat: got.chat.id,
+                   part: { title: got.chat.title, price: got.chat.price },
+                   to: got.chat.name, message, need: false });
     }
     case "go_live":
     case "turn_down": {

@@ -27,7 +27,7 @@ export const TABLES = [
 ];
 
 const ready = new Map(); // hashed database address -> true once the tables are made; never a promise
-async function tables(ctx) {
+export async function tables(ctx) {
   const sql = await open(ctx);
   const key = await dbKey(ctx);
   if (!ready.get(key)) {

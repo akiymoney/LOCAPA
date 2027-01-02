@@ -39,6 +39,8 @@ button{font:inherit}
   background:var(--pnl);border:1px solid var(--edge);border-right:0;border-radius:21px 0 0 21px;box-shadow:0 8px 21px -13px var(--sh)}
 .nav a{display:flex;align-items:center;height:100%;padding:0 8px;color:var(--ink)}
 .nav a:hover{color:var(--color-2)}
+.nav b{min-width:21px;margin-left:5px;padding:0 5px;border-radius:13px;background:var(--color-2);color:#fff;font:600 13px/21px var(--f-body);text-align:center}.nav b[hidden]{display:none}
+@media(max-width:360px){.nav{padding:0 5px}}
 .nav a+a::before{content:"";width:1px;height:13px;margin-right:16px;background:var(--edge)}
 
 h1{position:absolute;z-index:3;left:50%;transform:translateX(-50%);text-align:center;top:84px;width:100%;white-space:nowrap;font-family:var(--f-head);font-weight:300;font-size:var(--h);line-height:1.16;letter-spacing:-.025em}
@@ -194,6 +196,7 @@ footer{position:relative;z-index:2;margin:21px 11.2cqw 0;width:77.5cqw;padding:2
 </div>
 
 <script src="/cars.js"></script>
+<script src="/live.js"></script>
 <script>
 const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e};
 $('cats').append(...CATS.map(c=>make('a',{className:'cat',href:'/find?category='+encodeURIComponent(c[1])},make('span',{textContent:c[0]}),c[1])));
@@ -213,4 +216,5 @@ fetch('/api/parts').then(r=>r.ok?r.json():{parts:[]}).catch(()=>({parts:[]})).th
  const im=$('featured-photo'),la=$('featured-label');let n=0;const put=()=>{im.src=P[n].photo.replace('/small','/big');la.textContent='$'+P[n].price.toLocaleString('en-US')+' · '+P[n].title};
  put();im.hidden=la.hidden=false;$('featured-art').hidden=true;im.closest('.card').classList.add('has');
  if(P.length>1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{if(document.hidden)return;im.style.opacity=0;setTimeout(()=>{n=(n+1)%P.length;put();im.style.opacity=1},500)},5000)});
+chatMenu();
 </script></body></html>

@@ -19,6 +19,7 @@ import * as A from "../src/accounts.js";
 import * as P from "../src/parts.js";
 import * as mail from "../src/mail.js";
 import worker from "../src/index.js";
+import { Live } from "../src/live.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -1000,10 +1001,13 @@ let theirs;
   const toolResults = () => mainCalls().at(-1).opts.messages
     .filter((m) => m.role === "tool").map((m) => JSON.parse(m.content));
   const ask = (say, x = {}) => ({ say, talk: [], screen: [], photos: 0, see: [], memory: [], ...x });
+  await callCapa("/api/chats/new"); // the chat tables, before the snapshot reads them
   const snapshot = async () => JSON.stringify([
     await sql("SELECT id, seller, title, price, state, turn, said FROM parts ORDER BY id"),
     await sql("SELECT id, email, owner FROM sellers ORDER BY id"),
     await sql("SELECT seller, note FROM seller_notes ORDER BY id"),
+    await sql("SELECT id, part, seller, buyer, name FROM chats ORDER BY id"),
+    await sql("SELECT chat, side, text, key FROM chat_lines ORDER BY id"),
   ]);
   const unchanged = async (what, run) => {
     const before = await snapshot();
@@ -1041,7 +1045,7 @@ let theirs;
   eq(r.json.parts[0].uber, true, "uber on a Capa search card");
   eq([r.json.name, r.json.say, r.json.acts], [null, "Found one", []], "markdown taken out");
   eq(r.json.memory, ["Drives a Camry", "Likes short answers"], "a visitor's memory stays theirs");
-  eq(toolNames(), ["find_parts", "open_part", "text_seller"], "no seller or owner tools for a visitor");
+  eq(toolNames(), ["find_parts", "open_part", "my_chats", "open_chat", "write_seller", "reply"], "no seller or owner tools for a visitor");
   {
     const msgs = mainCalls()[0].opts.messages;
     ok(msgs[0].content.includes("Drives a Camry") && msgs[0].content.includes("Shown")
@@ -1085,12 +1089,12 @@ let theirs;
   eq([toolResults()[0].photos, toolResults()[0].seller, toolResults()[0].uber], [1, "Capa Shop", true],
      "open_part gives the number of photos, not their addresses");
   ok(!JSON.stringify(toolResults()[0]).includes("/photo/"), "no photo addresses to the model");
-  script([reply("", [tc("text_seller", { id: "capalive", message: "Is this still there?" })]), reply("")]);
-  r = await unchanged("text_seller", () => callCapa("/api/capa", { body: ask("text them") }));
-  eq(r.json.acts, [{ do: "text_seller",
+  script([reply("", [tc("write_seller", { id: "capalive", message: "Is this still there?" })]), reply("")]);
+  r = await unchanged("write_seller", () => callCapa("/api/capa", { body: ask("write to them") }));
+  eq(r.json.acts, [{ do: "write",
     part: { title: "Capawidget", category: "Electrical", make: "Ford", model: "F-150",
-            from: 2015, to: 2020, price: 89, county: "Harris", note: "A note.", uber: true },
-    seller: "Capa Shop", phone: "(713) 555-0120", message: "Is this still there?" }], "text_seller act");
+            from: 2015, to: 2020, price: 89, county: "Harris", note: "A note.", uber: true, id: "capalive" },
+    to: "Capa Shop", message: "Is this still there?", need: true }], "write_seller act, visitor needs a name");
   eq(r.json.say, "It is ready below.", "empty words with an act");
 
   // a seller's own parts, and every writing tool as a card only
@@ -1288,19 +1292,396 @@ let theirs;
   }
 }
 
+
+// Chat: a visitor with a first name, the seller, a third person who gets 404 everywhere,
+// presence through a stand-in LIVE, push only when away and only the first unread, and
+// Capa's chat tools. Called in this process against the same real Postgres.
+{
+  const sId = "1".repeat(32), bId = "2".repeat(32), tId = "3".repeat(32), gId = "4".repeat(32);
+  await sql(`INSERT INTO sellers (id, name, email, phone) VALUES
+    ($1, 'Chat Shop', 'chat@shop.example', '7135550130'),
+    ($2, 'Buyer Shop', 'buyer@shop.example', '7135550131'),
+    ($3, 'Third Shop', 'third@shop.example', '7135550132'),
+    ($4, 'Going Shop', 'going@shop.example', '7135550133')`, [sId, bId, tId, gId]);
+  const mkPart = async (id, seller, title, state = "live") => {
+    await sql(`INSERT INTO parts (id, seller, title, category, make, model, from_year, to_year, price, county, state)
+               VALUES ($1, $2, $3, 'Electrical', 'Ford', 'F-150', 2015, 2020, 55, 'Harris', $4)`,
+              [id, seller, title, state]);
+    await sql("INSERT INTO part_photos (id, seller, part, pos) VALUES ($1, $2, $3, 0)", [id + "photo", seller, id]);
+  };
+  await mkPart("chatlive", sId, "Chatwidget");
+  await mkPart("chatlive2", sId, "Chatwidget two");
+  await mkPart("chatsold", sId, "Chatsoldwidget");
+  await mkPart("chatgone", sId, "Chatgonewidget");
+  await mkPart("buyerown", bId, "Buyerownwidget");
+  await mkPart("goingpart", gId, "Goingwidget");
+  const cookieFor = async (id) => `${A.COOKIE}=${await A.note("test-secret", { id, round: 1 })}`;
+  const sellerCookie = await cookieFor(sId), buyerCookie = await cookieFor(bId),
+        thirdCookie = await cookieFor(tId), goingCookie = await cookieFor(gId);
+
+  const fakes = new Map();
+  const fakeFor = (id) => {
+    if (!fakes.has(id)) fakes.set(id, {
+      seller: false, peers: new Set(), lines: [], gones: [], byes: 0,
+      async who() { return { seller: this.seller, peers: [...this.peers] }; },
+      async line(m) { this.lines.push(m); },
+      async gone(m) { this.gones.push(m); },
+      async bye() { this.byes++; },
+    });
+    return fakes.get(id);
+  };
+  let aiMain = [], aiMemory = [];
+  const ai = { async run(model, opts) {
+    const isMemory = opts.temperature === 0;
+    const next = isMemory ? aiMemory.shift() : aiMain.shift();
+    if (next !== undefined) return next;
+    return { choices: [{ message: { role: "assistant",
+      content: isMemory ? '{"add":[],"drop":[]}' : "" } }] };
+  } };
+  const envChat = { DATABASE_URL: proxy.url, LOCAPA_SECRET: "test-secret",
+    PHOTOS: { async put() {}, async get() { return null; }, async delete() {} },
+    AI: ai, LIVE: { idFromName: (id) => id, get: (id) => fakeFor(id) } };
+  let waits = [], chatIp = 0;
+  const callChat = async (path, { body, cookie, origin = "http://localhost", ip, headers = {} } = {}) => {
+    const h = { Origin: origin, "CF-Connecting-IP": ip || `10.8.${Math.floor(++chatIp / 250)}.${chatIp % 250}`, ...headers };
+    if (cookie) h.Cookie = cookie;
+    if (body !== undefined) h["Content-Type"] = "application/json";
+    const r = await worker.fetch(new Request("http://localhost" + path, {
+      method: body !== undefined ? "POST" : "GET", headers: h,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }), envChat, { waitUntil(p) { waits.push(Promise.resolve(p).catch(() => {})); } });
+    const textBody = await r.text();
+    let json = null; try { json = JSON.parse(textBody); } catch { /* not json */ }
+    return { status: r.status, json, headers: r.headers };
+  };
+  const flush = async () => { const w = waits; waits = []; await Promise.all(w); };
+  const buyerCookieOf = (r) => (r.headers.get("set-cookie") || "").split(";")[0];
+
+  // nobody, then a visitor's first line needs a name and makes the cookie and the chat
+  eq((await callChat("/api/chats/new")).json, { any: false, n: 0 }, "nobody has no chats");
+  eq((await callChat("/api/chats")).json, { chats: [] }, "nobody's list is empty");
+  let r = await callChat("/api/chat?part=chatlive");
+  eq([r.json.me, r.json.chat.id, r.json.chat.name, r.json.chat.live, r.json.lines],
+     [null, null, "Chat Shop", false, []], "part preview for a visitor we do not know");
+  fakeFor(sId).seller = true;
+  eq((await callChat("/api/chat?part=chatlive")).json.chat.live, true, "preview lamp follows the seller");
+  fakeFor(sId).seller = false;
+  r = await callChat("/api/chat/say", { body: { part: "chatlive", text: "Hi", key: "key-0001" } });
+  eq([r.status, r.json.detail], [400, "Your first name, please"], "first line needs a name");
+  r = await callChat("/api/chat/say", { body: { part: "chatlive", text: "Is it there?", key: "key-0001", name: " Marcus " } });
+  eq(r.status, 200, "first line " + JSON.stringify(r.json));
+  const marcus = buyerCookieOf(r), chatId = r.json.id, line1 = r.json.line.id;
+  ok(/^locapa_buyer=[0-9a-f]{32}\.[0-9a-f]{64}$/.test(marcus), "buyer cookie is id and HMAC");
+  ok((r.headers.get("set-cookie") || "").includes("HttpOnly")
+     && (r.headers.get("set-cookie") || "").includes(`Max-Age=${377 * 86400}`), "buyer cookie kept 377 days, no script");
+  eq([r.json.line.mine, r.json.line.text], [true, "Is it there?"], "first line is mine");
+  await flush();
+  eq(fakeFor(sId).lines.map((l) => [l.chat, l.side, l.text]), [[chatId, "b", "Is it there?"]],
+     "Live is told the line");
+  // the same key again is one line; the second line needs neither name nor new cookie
+  r = await callChat("/api/chat/say", { body: { id: chatId, text: "Is it there?", key: "key-0001" }, cookie: marcus });
+  eq(r.json.line.id, line1, "same key gives the first answer again");
+  r = await callChat("/api/chat/say", { body: { part: "chatlive", text: "I can come at 5", key: "key-0002" }, cookie: marcus });
+  eq([r.status, r.json.id], [200, chatId], "second line on the same chat, no name needed");
+  ok(!(r.headers.get("set-cookie") || "").includes("locapa_buyer"), "no other call sets the buyer cookie");
+  await flush();
+  eq((await sql("SELECT count(*) AS n FROM chat_lines WHERE chat = $1", [chatId]))[0].n, 2, "two lines kept");
+  // a changed cookie is nobody
+  const spoiled = marcus.slice(0, -1) + (marcus.endsWith("0") ? "1" : "0");
+  eq((await callChat("/api/chats/new", { cookie: spoiled })).json, { any: false, n: 0 },
+     "a changed buyer cookie is nobody");
+
+  // the seller sees who, a peer mark and the new count; seen only goes up
+  r = await callChat("/api/chats", { cookie: sellerCookie });
+  eq(r.json.chats.length, 1, "seller has one chat");
+  const seenChat = r.json.chats[0];
+  eq([seenChat.name, seenChat.new, seenChat.last.text, seenChat.last.mine, seenChat.part, seenChat.photo],
+     ["Marcus", 2, "I can come at 5", false, "chatlive", "/photo/chatlivephoto/small"], "seller's chat row");
+  ok(/^[0-9a-f]{21}$/.test(seenChat.peer), "peer is 21 hex, never an id");
+  ok(!JSON.stringify(r.json).includes(marcus.split("=")[1].split(".")[0]), "buyer id never sent");
+  eq((await callChat("/api/chats/new", { cookie: sellerCookie })).json, { any: true, n: 2 }, "new count for the menu");
+  eq((await callChat("/api/chats/new", { cookie: marcus })).json, { any: true, n: 0 }, "buyer has nothing new");
+  await callChat("/api/chat/seen", { body: { id: chatId, line: 999999 }, cookie: sellerCookie });
+  eq((await callChat("/api/chats/new", { cookie: sellerCookie })).json.n, 0, "seen never past the last line");
+  r = await callChat("/api/chat/say", { body: { id: chatId, text: "5 works", key: "key-0003" }, cookie: sellerCookie });
+  await flush();
+  eq((await callChat("/api/chats/new", { cookie: marcus })).json.n, 1, "buyer has one new");
+  r = await callChat(`/api/chat?id=${chatId}&after=${line1}`, { cookie: marcus });
+  eq(r.json.lines.map((l) => [l.text, l.mine]), [["I can come at 5", true], ["5 works", false]],
+     "lines after an id, mine worked out");
+  eq([r.json.me.name, r.json.chat.name, r.json.chat.peer], ["Marcus", "Chat Shop", null],
+     "buyer side gets no peer");
+  await callChat("/api/chat/seen", { body: { id: chatId, line: 0 }, cookie: marcus });
+  eq((await callChat("/api/chats/new", { cookie: marcus })).json.n, 1, "seen only goes up");
+
+  // a third person gets 404 everywhere
+  for (const [path, body] of [[`/api/chat?id=${chatId}`, undefined],
+      ["/api/chat/say", { id: chatId, text: "me too", key: "key-9999" }],
+      ["/api/chat/seen", { id: chatId, line: 1 }],
+      ["/api/chat/delete", { id: chatId }]]) {
+    eq((await callChat(path, { body, cookie: thirdCookie })).status, 404, "third person: " + path);
+  }
+  eq((await callChat(`/api/live?chat=${chatId}`, { cookie: thirdCookie,
+    headers: { Upgrade: "websocket" } })).status, 404, "third person cannot join the live line");
+  eq((await callChat(`/api/live?chat=${chatId}`, { cookie: sellerCookie,
+    origin: "https://evil.example", headers: { Upgrade: "websocket" } })).status, 403,
+     "wrong origin on the upgrade");
+  eq((await callChat(`/api/live?chat=${chatId}`, { cookie: sellerCookie })).status, 426, "no upgrade, 426");
+  eq((await callChat("/api/chat/say", { body: { id: chatId, text: "hi", key: "key-0004" },
+    cookie: marcus, origin: "https://evil.example" })).status, 403, "wrong origin on say");
+
+  // own part, sold part, deleted part
+  eq((await callChat("/api/chat?part=chatlive", { cookie: sellerCookie })).status, 409, "own part preview 409");
+  eq((await callChat("/api/chat/say", { body: { part: "chatlive", text: "hi", key: "key-own1" },
+    cookie: sellerCookie })).status, 409, "own part say 409");
+  r = await callChat("/api/chat/say", { body: { part: "chatsold", text: "still?", key: "key-sold", name: "Ana" } });
+  const ana = buyerCookieOf(r), soldChat = r.json.id;
+  await flush();
+  await sql("UPDATE parts SET state = 'sold' WHERE id = 'chatsold'");
+  eq((await callChat("/api/chat?part=chatsold")).status, 404, "sold part: no new chat");
+  eq((await callChat("/api/chat/say", { body: { part: "chatsold", text: "hi", key: "key-new1", name: "Bo" } })).status,
+     404, "sold part: say refused for a new buyer");
+  r = await callChat(`/api/chat?id=${soldChat}`, { cookie: ana });
+  eq([r.json.chat.part, r.json.chat.photo, r.json.chat.title], [null, null, "Chatsoldwidget"],
+     "the old chat still works, part and photo null");
+  r = await callChat("/api/chat/say", { body: { id: soldChat, text: "ok, thanks", key: "key-sold2" }, cookie: ana });
+  eq(r.status, 200, "saying in the old chat still works");
+  await flush();
+  r = await callChat("/api/chat/say", { body: { part: "chatgone", text: "hi", key: "key-gone", name: "Cy" } });
+  const cy = buyerCookieOf(r), goneChat = r.json.id;
+  await flush();
+  await sql("DELETE FROM parts WHERE id = 'chatgone'");
+  r = await callChat(`/api/chat?id=${goneChat}`, { cookie: cy });
+  eq([r.json.chat.title, r.json.chat.part], ["Chatgonewidget", null], "a deleted part: the chat stays");
+
+  // delete is gone for both, and Live tells both
+  r = await callChat("/api/chat/delete", { body: { id: goneChat }, cookie: cy });
+  eq(r.status, 200, "delete the chat");
+  await flush();
+  eq(fakeFor(sId).gones.map((g) => g.chat), [goneChat], "Live is told it is gone");
+  eq((await callChat(`/api/chat?id=${goneChat}`, { cookie: cy })).status, 404, "gone for the buyer");
+  eq((await callChat(`/api/chat?id=${goneChat}`, { cookie: sellerCookie })).status, 404, "gone for the seller");
+
+  // a visitor who logs in keeps their chats; doubles and own-part chats drop
+  r = await callChat("/api/chat/say", { body: { part: "chatlive2", text: "mine?", key: "key-move", name: "Dee" } });
+  const dee = buyerCookieOf(r), deeChat = r.json.id;
+  await flush();
+  r = await callChat("/api/chats", { cookie: buyerCookie + "; " + dee });
+  ok(r.json.chats.some((c) => c.id === deeChat), "visitor's chat moved to the account");
+  ok((r.headers.get("set-cookie") || "").includes("locapa_buyer=; Max-Age=0"), "buyer cookie cleared on the move");
+  eq((await sql("SELECT buyer, name FROM chats WHERE id = $1", [deeChat]))[0],
+     { buyer: "s:" + bId, name: "Buyer Shop" }, "moved chat is the account's");
+  eq((await sql("SELECT count(*) AS n FROM buyers WHERE id = $1", [dee.split("=")[1].split(".")[0]]))[0].n, 0,
+     "visitor row gone after the move");
+  r = await callChat("/api/chat/say", { body: { part: "chatlive2", text: "double", key: "key-dbl1", name: "Eli" } });
+  const eli = buyerCookieOf(r);
+  await flush();
+  r = await callChat("/api/chat/say", { body: { part: "buyerown", text: "own", key: "key-dbl2" }, cookie: eli });
+  await flush();
+  r = await callChat("/api/chats", { cookie: buyerCookie + "; " + eli });
+  eq(r.json.chats.filter((c) => c.title.startsWith("Chatwidget two")).length, 1, "a double chat drops on the move");
+  eq((await sql("SELECT count(*) AS n FROM chats WHERE buyer = $1 AND seller = $2", ["s:" + bId, bId]))[0].n, 0,
+     "a chat on their own part drops on the move");
+
+  // limits
+  {
+    const hour = Math.floor(Date.now() / 3600000);
+    const marcusId = marcus.split("=")[1].split(".")[0];
+    const lineAddr = createHmac("sha256", "test-secret").update("hit|person|b:" + marcusId).digest("hex");
+    await sql(`INSERT INTO seller_hits (what, addr, hour, n) VALUES ('chatLine', $1, $2, 144)
+               ON CONFLICT (what, addr, hour) DO UPDATE SET n = 144`, [lineAddr, hour]);
+    eq((await callChat("/api/chat/say", { body: { id: chatId, text: "more", key: "key-lim1" },
+      cookie: marcus })).status, 429, "144 lines a person an hour");
+    await sql("DELETE FROM seller_hits WHERE what = 'chatLine'");
+    const newAddr = createHmac("sha256", "test-secret").update("hit|10.8.99.1").digest("hex");
+    await sql(`INSERT INTO seller_hits (what, addr, hour, n) VALUES ('chatNew', $1, $2, 8)
+               ON CONFLICT (what, addr, hour) DO UPDATE SET n = 8`, [newAddr, hour]);
+    eq((await callChat("/api/chat/say", { body: { part: "chatlive", text: "hi", key: "key-lim2", name: "Fay" },
+      ip: "10.8.99.1" })).status, 429, "8 new chats an address an hour");
+    await sql("DELETE FROM seller_hits WHERE what = 'chatNew'");
+  }
+
+  // push: the key, the hosts, only when away, only the first unread, 410 forgets
+  const pushes = [];
+  let pushStatus = 201;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("push.example") || String(url).includes("fcm.googleapis.com")) {
+      pushes.push({ url: String(url), opts });
+      return new Response(null, { status: pushStatus });
+    }
+    return realFetch(url, opts);
+  };
+  try {
+    r = await callChat("/api/push", { cookie: marcus });
+    eq(Buffer.from(r.json.key, "base64url").length, 65, "public key is 65 bytes");
+    const pub = r.json.key;
+    eq((await callChat("/api/push", { body: { endpoint: "https://fcm.googleapis.com/fcm/send/x" } })).status,
+       404, "nobody cannot ask for push");
+    eq((await callChat("/api/push", { body: { endpoint: "https://evil.example/push" }, cookie: sellerCookie })).status,
+       400, "never to another host");
+    eq((await callChat("/api/push", { body: { endpoint: "http://fcm.googleapis.com/x" }, cookie: sellerCookie })).status,
+       400, "https only");
+    eq((await callChat("/api/push", { body: { endpoint: "https://fcm.googleapis.com/fcm/send/seller" },
+      cookie: sellerCookie })).status, 200, "seller asks for push");
+    // seller away, first unread: one push, empty, with a VAPID signature that checks out
+    await callChat("/api/chat/seen", { body: { id: chatId, line: 999999 }, cookie: sellerCookie });
+    await callChat("/api/chat/say", { body: { id: chatId, text: "are you there?", key: "key-push1" }, cookie: marcus });
+    await flush();
+    eq(pushes.length, 1, "push when away, first unread");
+    eq([pushes[0].opts.headers.TTL, pushes[0].opts.headers.Urgency, pushes[0].opts.body],
+       ["86400", "high", undefined], "empty push, a day to live, urgent");
+    {
+      const m = /^vapid t=([^,]+), k=(.+)$/.exec(pushes[0].opts.headers.Authorization);
+      eq(m[2], pub, "vapid k is the public key");
+      const [h, b, sig] = m[1].split(".");
+      const claims = JSON.parse(Buffer.from(b, "base64url").toString());
+      eq([JSON.parse(Buffer.from(h, "base64url").toString()).alg, claims.aud, claims.sub],
+         ["ES256", "https://fcm.googleapis.com", "http://localhost"], "vapid claims");
+      ok(claims.exp > Date.now() / 1000 + 11 * 3600, "vapid exp about 12 hours");
+      const key = await crypto.subtle.importKey("raw", Buffer.from(pub, "base64url"),
+        { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      ok(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key,
+        Buffer.from(sig, "base64url"), new TextEncoder().encode(h + "." + b)), "vapid signature checks out");
+    }
+    await callChat("/api/chat/say", { body: { id: chatId, text: "still there?", key: "key-push2" }, cookie: marcus });
+    await flush();
+    eq(pushes.length, 1, "no push for the second unread");
+    await callChat("/api/chat/seen", { body: { id: chatId, line: 999999 }, cookie: sellerCookie });
+    fakeFor(sId).seller = true;
+    await callChat("/api/chat/say", { body: { id: chatId, text: "now?", key: "key-push3" }, cookie: marcus });
+    await flush();
+    eq(pushes.length, 1, "no push while they are live");
+    fakeFor(sId).seller = false;
+    await callChat("/api/chat/seen", { body: { id: chatId, line: 999999 }, cookie: sellerCookie });
+    pushStatus = 410;
+    await callChat("/api/chat/say", { body: { id: chatId, text: "gone?", key: "key-push4" }, cookie: marcus });
+    await flush();
+    eq(pushes.length, 2, "push tried again after seen");
+    eq((await sql("SELECT count(*) AS n FROM push_to WHERE person = $1", ["s:" + sId]))[0].n, 0,
+       "410 forgets the endpoint");
+    pushStatus = 201;
+    for (let i = 0; i < 9; i++) {
+      await callChat("/api/push", { body: { endpoint: `https://fcm.googleapis.com/fcm/send/s${i}` }, cookie: sellerCookie });
+    }
+    eq((await sql("SELECT count(*) AS n FROM push_to WHERE person = $1", ["s:" + sId]))[0].n, 8,
+       "at most 8 endpoints a person");
+    await callChat("/api/push", { body: { endpoint: "https://fcm.googleapis.com/fcm/send/s8" }, cookie: marcus });
+    eq((await sql("SELECT person FROM push_to WHERE endpoint = 'https://fcm.googleapis.com/fcm/send/s8'"))[0].person,
+       "b:" + marcus.split("=")[1].split(".")[0], "the same endpoint moves to the new person");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  // Capa's chat tools: reading runs, writing is a card, the database is unchanged
+  {
+    const tc = (name, args) => ({ id: "c" + Math.random(), type: "function",
+      function: { name, arguments: args } });
+    const reply = (content = "", toolCalls) => ({ choices: [{ message: {
+      role: "assistant", content, ...(toolCalls ? { tool_calls: toolCalls } : {}) } }] });
+    const ask = (say) => ({ say, talk: [], screen: [], photos: 0, see: [], memory: [] });
+    const linesBefore = (await sql("SELECT count(*) AS n FROM chat_lines"))[0].n;
+    aiMain = [reply("", [tc("my_chats", {})]), reply("Here")];
+    r = await callChat("/api/capa", { body: ask("my chats"), cookie: marcus });
+    eq(r.status, 200, "capa my_chats " + JSON.stringify(r.json));
+    aiMain = [reply("", [tc("open_chat", { chat: chatId })]), reply("Read")];
+    r = await callChat("/api/capa", { body: ask("read it"), cookie: sellerCookie });
+    eq(r.status, 200, "capa open_chat");
+    aiMain = [reply("", [tc("reply", { chat: chatId, message: "5:30 works" })]), reply("")];
+    r = await callChat("/api/capa", { body: ask("tell Marcus 5:30 works"), cookie: sellerCookie });
+    eq(r.json.acts, [{ do: "write", chat: chatId, part: { title: "Chatwidget", price: 55 },
+                       to: "Marcus", message: "5:30 works", need: false }], "reply act");
+    aiMain = [reply("", [tc("reply", { chat: chatId, message: "hi" })]), reply("No")];
+    r = await callChat("/api/capa", { body: ask("reply for me"), cookie: thirdCookie });
+    eq(r.json.acts, [], "reply in somebody else's chat gives no act");
+    aiMain = [reply("", [tc("write_seller", { id: "chatlive", message: "hi" })]), reply("No")];
+    r = await callChat("/api/capa", { body: ask("write to myself"), cookie: sellerCookie });
+    eq(r.json.acts, [], "write_seller on their own part gives no act");
+    eq((await sql("SELECT count(*) AS n FROM chat_lines"))[0].n, linesBefore,
+       "database unchanged after Capa chat tools");
+  }
+
+  // deleting an account takes its chats, as seller and as buyer, and its push rows
+  r = await callChat("/api/chat/say", { body: { part: "goingpart", text: "hi", key: "key-go01", name: "Gil" } });
+  await flush();
+  r = await callChat("/api/chat/say", { body: { part: "chatlive", text: "hi", key: "key-go02" }, cookie: goingCookie });
+  await flush();
+  await callChat("/api/push", { body: { endpoint: "https://fcm.googleapis.com/fcm/send/going" }, cookie: goingCookie });
+  eq((await callChat("/api/sell/delete", { body: {}, cookie: goingCookie })).status, 200, "delete the account");
+  await flush();
+  eq((await sql("SELECT count(*) AS n FROM chats WHERE seller = $1 OR buyer = $2", [gId, "s:" + gId]))[0].n, 0,
+     "chats gone with the account, both ways");
+  eq((await sql("SELECT count(*) AS n FROM push_to WHERE person = $1", ["s:" + gId]))[0].n, 0,
+     "push rows gone with the account");
+  eq(fakeFor(gId).byes, 1, "Live is told bye");
+}
+
+// The Live class itself, with stand-in sockets: who lights whom, two pages count once,
+// a watcher never gets a line, buyer A never gets buyer B's, and silence goes dark.
+{
+  const sockets = [];
+  const ctx = {
+    acceptWebSocket(ws) { sockets.push(ws); },
+    getWebSockets() { return sockets.filter((w) => !w.closed); },
+    storage: { async setAlarm() {} },
+    getWebSocketAutoResponseTimestamp(ws) { return ws.pingAt || null; },
+  };
+  const live = new Live(ctx, {});
+  const mk = () => ({ att: null, sent: [], closed: false, pingAt: null,
+    serializeAttachment(a) { this.att = a; }, deserializeAttachment() { return this.att; },
+    send(t) { this.sent.push(JSON.parse(t)); }, close() { this.closed = true; } });
+  const watcher = mk(), a1 = mk(), a2 = mk(), b = mk(), seller = mk();
+  await live.join(watcher, "w", null);
+  eq(watcher.sent, [{ t: "live", on: false }], "watcher starts dark");
+  await live.join(a1, "b", "peerA");
+  eq(a1.sent, [{ t: "live", on: false }], "buyer starts dark");
+  await live.join(seller, "s", null);
+  eq(seller.sent, [{ t: "live", peer: "peerA", on: true }], "seller is told who is here");
+  eq([a1.sent.at(-1), watcher.sent.at(-1)], [{ t: "live", on: true }, { t: "live", on: true }],
+     "seller coming lights buyers and watchers");
+  await live.join(b, "b", "peerB");
+  eq(seller.sent.at(-1), { t: "live", peer: "peerB", on: true }, "buyer B lights for the seller");
+  eq(a1.sent.length, 2, "buyer A hears nothing of buyer B");
+  await live.join(a2, "b", "peerA");
+  eq(seller.sent.filter((m) => m.peer === "peerA").length, 1, "two pages of one person come once");
+  eq(live.who(), { seller: true, peers: ["peerA", "peerB"] }, "who is here");
+  live.line({ chat: "c1", id: 1, text: "hi", at: "2027-01-01T00:00:00.000Z", key: "k1", side: "b", peer: "peerB" });
+  eq(b.sent.at(-1), { t: "line", chat: "c1", id: 1, text: "hi", at: "2027-01-01T00:00:00.000Z", key: "k1", mine: true },
+     "buyer B gets their line, mine");
+  eq(seller.sent.at(-1).mine, false, "seller gets it, not mine");
+  ok(!watcher.sent.some((m) => m.t === "line"), "a watcher never gets a line");
+  ok(!a1.sent.some((m) => m.t === "line"), "buyer A never gets buyer B's line");
+  a1.closed = true; live.webSocketClose(a1);
+  eq(seller.sent.filter((m) => m.peer === "peerA" && !m.on).length, 0, "one page leaving is not going");
+  a2.closed = true; live.webSocketClose(a2);
+  eq(seller.sent.at(-1), { t: "live", peer: "peerA", on: false }, "last page leaving goes dark");
+  // no ping for over 89 seconds goes dark, by alarm
+  b.att.at = Date.now() - 100000; b.pingAt = new Date(Date.now() - 100000);
+  await live.alarm();
+  eq([b.closed, seller.sent.at(-1)], [true, { t: "live", peer: "peerB", on: false }],
+     "silence over 89 seconds goes dark");
+  seller.closed = true; live.webSocketClose(seller);
+  eq(watcher.sent.at(-1), { t: "live", on: false }, "seller going darkens watchers");
+  live.bye();
+  ok(watcher.closed, "bye closes every socket");
+}
+
 // the files it ships as
 {
   const wrangler = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
   ok(wrangler.includes('"bucket_name": "locapa-photos"') && wrangler.includes('"directory": "./public"'), "wrangler setup");
   ok(wrangler.includes('"images"') && wrangler.includes('"binding": "IMAGES"'), "Images binding for the studio");
   ok(wrangler.includes('"ai"') && wrangler.includes('"binding": "AI"'), "AI binding for Capa");
+  ok(wrangler.includes('"durable_objects"') && wrangler.includes('"name": "LIVE"')
+     && wrangler.includes('"class_name": "Live"'), "Live object for chat");
+  ok(readFileSync(join(ROOT, "public/_headers"), "utf8").includes("/chat"), "chat page headers like sell");
   ok(readFileSync(join(ROOT, "public/capa.html"), "utf8").includes("call('capa'"), "capa page asks the Worker");
   ok(readFileSync(join(ROOT, "public/_headers"), "utf8").includes("/capa"), "capa page headers like sell");
   ok(readFileSync(join(ROOT, "public/desk.html"), "utf8").includes("/api/desk"), "desk page asks the Worker");
   ok(readFileSync(join(ROOT, "public/photos.js"), "utf8").includes("/api/sell/studio"), "photo work asks for the studio");
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   eq(Object.keys(pkg.dependencies), ["@neondatabase/serverless"], "one dependency");
-  for (const f of ["src/index.js", "src/accounts.js", "src/parts.js", "src/capa.js"]) {
+  for (const f of ["src/index.js", "src/accounts.js", "src/parts.js", "src/capa.js", "src/chat.js", "src/live.js"]) {
     ok(!readFileSync(join(ROOT, f), "utf8").includes("console.log(\"[sell] %s\", e)"), f + " logs no error text");
   }
 }

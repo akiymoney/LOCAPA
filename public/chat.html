@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#f7f3ea">
+<title>Chats | LOCAPA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/look.css">
+<style>
+.row{display:grid;grid-template-columns:55px 1fr auto;gap:0 13px;align-items:center;margin-top:8px;padding:13px;border:1px solid var(--edge);border-radius:13px;background:#fff;text-decoration:none}.row:hover{border-color:var(--ink)}
+.row img,.top img{width:55px;height:55px;object-fit:cover;border:1px solid var(--edge);border-radius:8px}.row .no,.top .no{width:55px;height:55px;border:1px solid var(--edge);border-radius:8px;background:var(--tile)}
+.row div,.top div{min-width:0}.row span,.row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row small{font-size:13px;color:var(--mut)}.who{display:flex!important;align-items:center;gap:8px;font-family:var(--f-head);font-weight:500}.row aside{display:grid;justify-items:end;gap:5px;font-size:13px;color:var(--mut)}.row.new span:not(.who){font-weight:700}
+#one{padding-bottom:144px}.pane{margin-top:0;padding:0}
+.top{display:flex;align-items:center;gap:13px;padding:13px;border-bottom:1px solid var(--edge);border-radius:13px 13px 0 0;background:var(--tile)}.top a{display:flex;align-items:center;gap:13px;flex:1;min-width:0;text-decoration:none}.top b{display:block;font-weight:500;font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top small{display:block;font-size:13px;color:var(--mut)}
+#lines{display:grid;align-content:end;gap:5px;min-height:max(233px,calc(100dvh - 466px));padding:21px 13px}#lines p{max-width:89%;width:fit-content;padding:8px 13px;border:1px solid var(--edge);border-radius:21px 21px 21px 5px;background:var(--tile);white-space:pre-line;overflow-wrap:anywhere}#lines .me{justify-self:end;border:0;border-radius:21px 21px 5px 21px;background:var(--color-2);color:#fff}#lines .me.going{opacity:.55}#lines .me.stuck{background:var(--warn);cursor:pointer}#lines time{justify-self:center;margin-top:8px;font-size:13px;color:var(--mut)}#lines em{justify-self:center;max-width:34ch;font-style:normal;font-size:13px;text-align:center;color:var(--mut)}
+.under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 21px;margin-top:8px}
+.ask #name{display:block;max-width:568px;margin:0 auto 8px}
+</style></head><body>
+<div class="bar-top">
+  <a class="logo" href="/" aria-label="LOCAPA home"><img src="/lcp.svg" alt=""></a>
+  <nav class="nav" aria-label="Main"><a id="back" href="/">back</a></nav>
+</div>
+<main><p class="say" id="bad" role="status"></p>
+  <div id="list" hidden><h1>Chats</h1><div id="rows"></div><div id="none" hidden><p class="soft">No chats yet. Open a part and tap Chat to talk to its seller.</p><a class="btn" href="/find">See parts</a></div></div>
+  <div id="one" hidden><div class="box pane lamp" id="pane"><div class="top"><a id="about"><img id="pic" alt="" hidden><i class="no" id="nopic"></i><div><span class="who"><span id="peer"></span><i class="led" id="led"></i></span><b id="what"></b><small id="state" role="status"></small></div></a></div>
+    <div id="lines" role="log" aria-live="polite"></div></div>
+    <div class="under"><button type="button" class="text" id="bell" hidden>Tell me when they answer</button><button type="button" class="text" id="drop" hidden>Delete this chat</button></div>
+    <div class="ask"><input id="name" maxlength="55" placeholder="Your first name" aria-label="Your first name" autocomplete="given-name" hidden><form id="form"><textarea id="q" rows="1" maxlength="987" placeholder="Write a message" aria-label="Write a message" enterkeyhint="send"></textarea>
+      <button class="round" id="go" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></form></div></div>
+</main>
+<script src="/live.js"></script>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o||{});e.append(...k.filter(x=>x!=null));return e};
+const url=new URLSearchParams(location.search),money=n=>'$'+n.toLocaleString('en-US');
+async function call(u,d){let r;try{r=await fetch('/api/'+u,d?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}:{cache:'no-store'})}catch(e){throw Error('No connection. Try again')}
+ const g=await r.json().catch(()=>({}));if(!r.ok){const e=Error(typeof g.detail==='string'?g.detail:'That did not work. Try again');e.status=r.status;throw e}return g}
+const ago=at=>{const d=new Date(at),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):d.toLocaleDateString([],{month:'short',day:'numeric'})},lamp=on=>make('i',{className:'led'+(on?' on':''),title:on?'Live now':'Away'});
+
+/* ---- all chats */
+let chats=[];
+function rows(){$('none').hidden=!!chats.length;$('rows').replaceChildren(...chats.map(c=>make('a',{className:'row lamp'+(c.live?' on':'')+(c.new?' new':''),href:'/chat?id='+c.id},c.photo?make('img',{src:c.photo,alt:''}):make('i',{className:'no'}),
+ make('div',{},make('span',{className:'who'},c.name,lamp(c.live)),make('span',{textContent:(c.last.mine?'You: ':'')+c.last.text}),make('small',{textContent:c.title+' · '+money(c.price)})),make('aside',{},ago(c.last.at),c.new?make('b',{className:'count',textContent:c.new}):null))))}
+async function list(){const load=async()=>{chats=(await call('chats')).chats;if(chats.length)localStorage.chats='1';rows()};await load();$('list').hidden=false;
+ if(chats.length)live('',m=>{if(m.t==='live'&&m.peer){for(const c of chats)if(c.peer===m.peer)c.live=m.on;rows()}if(m.t==='line'||m.t==='gone')load().catch(()=>{})})}
+
+/* ---- one chat */
+let chat,last=0,day='',hang=null;const seen=new Set(),sent=new Set(); /* sent: my own lines, already on this page when they come back over the live line */
+function light(on){chat.live=on;$('pane').classList.toggle('on',on);$('led').classList.toggle('on',on);$('state').textContent=on?'Live now':'Away. Leave a message and they will see it when they are back'}
+const low=()=>scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+function stamp(at){const e=$('lines').querySelector('em'),d=at.toDateString();if(e)e.remove();if(d!==day){day=d;$('lines').append(make('time',{textContent:at.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})}))}}
+function put(l){if(seen.has(l.id))return;seen.add(l.id);last=Math.max(last,l.id);stamp(new Date(l.at));
+ $('lines').append(make('p',{className:l.mine?'me':'',textContent:l.text,title:ago(l.at)}))}
+async function more(){const g=await call('chat?id='+chat.id+'&after='+last);g.lines.forEach(put);light(g.chat.live);if(g.lines.length){low();read()}}
+const read=()=>{if(!document.hidden&&chat.id&&last)call('chat/seen',{id:chat.id,line:last}).catch(()=>{})};
+function listen(){if(hang)hang();hang=live(chat.id?'?chat='+chat.id:'?part='+chat.part,m=>{
+ if(m.t==='open'&&chat.id)more().catch(()=>{});
+ if(m.t==='live'&&(!m.peer||m.peer===chat.peer))light(m.on);if(m.t==='shut'&&!document.hidden)light(false);
+ if(m.t==='line'&&m.chat===chat.id&&!seen.has(m.id)&&!sent.has(m.key)){put(m);low();read()}if(m.t==='gone'&&m.chat===chat.id)over()})}
+function over(){if(hang)hang();$('one').querySelector('.ask').hidden=true;$('drop').hidden=$('bell').hidden=true;$('bad').textContent='This chat was deleted';scrollTo(0,0)}
+async function one(){const g=await call(url.get('id')?'chat?id='+encodeURIComponent(url.get('id')):'chat?part='+encodeURIComponent(url.get('part')));chat=g.chat;
+ document.title=chat.name+' | LOCAPA';$('peer').textContent=chat.name;$('what').textContent=chat.title+' · '+money(chat.price);if(chat.part)$('about').href='/part?id='+chat.part;if(chat.photo){$('pic').src=chat.photo;$('pic').hidden=false;$('nopic').hidden=true}
+ $('back').href=chat.id?'/chat':'/part?id='+chat.part;$('name').hidden=!!g.me;$('one').hidden=false;
+ if(!g.lines.length)$('lines').append(make('em',{textContent:'Ask anything about the part. Never send a code, a password or a card number here.'}));
+ g.lines.forEach(put);light(chat.live);$('drop').hidden=!chat.id;if(chat.id)localStorage.chats='1';
+ if(url.get('say')&&!$('q').value){$('q').value=url.get('say').slice(0,987);grow()}low();read();listen();bell()}
+async function say(text,key,p){p.className='me going';p.onclick=null;
+ try{const d={text,key,...(chat.id?{id:chat.id}:{part:chat.part})};if(!$('name').hidden)d.name=$('name').value.trim();const g=await call('chat/say',d);p.className='me';seen.add(g.line.id);last=Math.max(last,g.line.id);$('name').hidden=true;
+  if(!chat.id){chat.id=g.id;localStorage.chats='1';history.replaceState(null,'','/chat?id='+g.id);$('back').href='/chat';$('drop').hidden=false;listen()}bell()}
+ catch(e){p.className='me stuck';p.title='Not sent. Tap to try again';p.onclick=()=>{$('bad').textContent='';say(text,key,p)};$('bad').textContent=e.message+(e.status?'':'. Tap the message to send it again');if(e.status===400&&!$('name').hidden)$('name').focus()}}
+function send(){const text=$('q').value.trim();if(!text)return;if(!$('name').hidden&&!$('name').value.trim()){$('name').focus();$('name').placeholder='Your first name, so they know who is asking';return}
+ stamp(new Date());$('bad').textContent='';$('q').value='';grow();const p=make('p',{textContent:text}),key=crypto.randomUUID();sent.add(key);$('lines').append(p);low();say(text,key,p)}
+const grow=()=>{const q=$('q');q.style.height='';q.style.height=Math.min(144,q.scrollHeight)+'px'};
+$('q').oninput=grow;$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};$('form').onsubmit=e=>{e.preventDefault();send()};
+document.addEventListener('visibilitychange',()=>{if(chat)read()});
+$('drop').onclick=async()=>{if(!confirm('Delete this chat for both of you?'))return;try{await call('chat/delete',{id:chat.id});location.replace('/chat')}catch(e){$('bad').textContent=e.message}};
+
+/* a notification on this device when a line comes while you are away */
+const can='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+async function bell(){if(!can||!chat.id||Notification.permission==='denied')return;const r=await navigator.serviceWorker.getRegistration('/').catch(()=>null),s=r&&await r.pushManager.getSubscription();$('bell').hidden=!!s&&Notification.permission==='granted'}
+$('bell').onclick=async()=>{try{if(await Notification.requestPermission()!=='granted'){$('bad').textContent='Notifications are off for this site in your browser';return}
+ await navigator.serviceWorker.register('/sw.js');const r=await navigator.serviceWorker.ready,k=(await call('push')).key,s=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k});await call('push',{endpoint:s.endpoint});$('bell').hidden=true}
+ catch(e){$('bad').textContent='This browser could not turn that on'}};
+(url.get('id')||url.get('part')?one():list()).catch(e=>{$('bad').textContent=e.message;$('none').hidden=false;$('list').hidden=false});
+</script></body></html>

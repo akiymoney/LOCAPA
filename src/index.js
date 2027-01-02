@@ -8,8 +8,11 @@
 // the request. Without the database or the secret, selling answers 503 and the pages still work.
 import * as accounts from "./accounts.js";
 import * as capa from "./capa.js";
+import * as chat from "./chat.js";
 import * as parts from "./parts.js";
 import { No } from "./accounts.js";
+
+export { Live } from "./live.js";
 
 function context(request, env, ctx) {
   const url = new URL(request.url);
@@ -30,6 +33,7 @@ function context(request, env, ctx) {
     address: (request.headers.get("cf-connecting-ip") || "?").slice(0, 55), // never X-Forwarded-For: anyone can write that
     photos: env.PHOTOS,
     waitUntil: (p) => ctx.waitUntil(p),
+    cookies: [],
     sql: null,
   };
 }
@@ -95,10 +99,13 @@ async function sell(request, c, work, { login = false, most = 13000, need = true
   }
   const got = await work(d);
   const headers = {};
+  const respCookies = [...(c.cookies || [])];
   if (login) {
     headers["Set-Cookie"] = `${accounts.COOKIE}=${await accounts.note(c.env.LOCAPA_SECRET, got)}; Max-Age=${accounts.DAYS * 86400}; Path=/; HttpOnly; ${c.local ? "" : "Secure; "}SameSite=Lax`;
   }
-  return json(login ? accounts.shown(got) : got, 200, headers);
+  const resp = json(login ? accounts.shown(got) : got, 200, headers);
+  for (const value of respCookies) resp.headers.append("Set-Cookie", value);
+  return resp;
 }
 
 const gone = (c, response) => {
@@ -107,13 +114,14 @@ const gone = (c, response) => {
   return response;
 };
 
-const cookie = (request) => {
+const cookie = (request, name = accounts.COOKIE) => {
   for (const piece of (request.headers.get("cookie") || "").split(";")) {
     const [k, ...v] = piece.trim().split("=");
-    if (k === accounts.COOKIE) return v.join("=");
+    if (k === name) return v.join("=");
   }
   return null;
 };
+const person = async (request, c) => chat.person(c, await whoOrNull(request, c), cookie(request, chat.BUYER_COOKIE));
 const whose = (request, c) => accounts.read(c.env.LOCAPA_SECRET || "", cookie(request));
 const seller = async (request, c) => accounts.me(c, await whose(request, c));
 async function whoOrNull(request, c) {
@@ -214,9 +222,31 @@ const ROUTES = {
   "POST /api/sell/part/sold": (r, c) => sell(r, c, async (d) => parts.sold(c, await seller(r, c), d)),
   "POST /api/sell/part/delete": (r, c) => sell(r, c, async (d) => parts.removePart(c, await seller(r, c), d)),
   "POST /api/sell/out": (r, c) => sell(r, c, () => ({}), { need: false }).then((resp) => gone(c, resp)),
-  "POST /api/sell/delete": (r, c) => sell(r, c, async () => accounts.remove(c, await whose(r, c))).then((resp) => gone(c, resp)),
-  "GET /api/capa": (r, c) => sell(r, c, async () => capa.hello(c, await whoOrNull(r, c)), { need: false }),
-  "POST /api/capa": (r, c) => sell(r, c, async (d) => capa.talk(c, await whoOrNull(r, c), d), { most: 377 * 1024 }),
+  "POST /api/sell/delete": (r, c) => sell(r, c, async () => {
+    const who = await whose(r, c);
+    await accounts.me(c, who); // logged in, before anything goes
+    await chat.forgetSeller(c, who[0]);
+    return accounts.remove(c, who);
+  }).then((resp) => gone(c, resp)),
+  "GET /api/capa": (r, c) => sell(r, c, async () => {
+    const who = await whoOrNull(r, c);
+    if (who && c.env.DATABASE_URL) await person(r, c); // a visitor's chats join the account
+    return capa.hello(c, who);
+  }, { need: false }),
+  "POST /api/capa": (r, c) => sell(r, c, async (d) => {
+    const who = await whoOrNull(r, c);
+    const me = c.env.DATABASE_URL && c.env.LOCAPA_SECRET ? await person(r, c) : null;
+    return capa.talk(c, who, d, me);
+  }, { most: 377 * 1024 }),
+  "GET /api/chats/new": (r, c) => sell(r, c, async () => chat.fresh(c, await person(r, c))),
+  "GET /api/chats": (r, c) => sell(r, c, async () => chat.list(c, await person(r, c))),
+  "GET /api/chat": (r, c) => sell(r, c, async () =>
+    chat.one(c, await person(r, c), new URL(r.url).searchParams)),
+  "POST /api/chat/say": (r, c) => sell(r, c, async (d) => chat.say(c, await person(r, c), d)),
+  "POST /api/chat/seen": (r, c) => sell(r, c, async (d) => chat.seen(c, await person(r, c), d)),
+  "POST /api/chat/delete": (r, c) => sell(r, c, async (d) => chat.remove(c, await person(r, c), d)),
+  "GET /api/push": (r, c) => sell(r, c, async () => chat.pushKey(c)),
+  "POST /api/push": (r, c) => sell(r, c, async (d) => chat.pushAdd(c, await person(r, c), d)),
   "POST /api/capa/forget": (r, c) => sell(r, c, async (d) => capa.forget(c, await seller(r, c), d)),
 };
 
@@ -254,6 +284,23 @@ async function openParts(request, c, work) {
   return json(await work(new URL(request.url).searchParams), 200, { "Cache-Control": "public, max-age=55" });
 }
 
+async function live(request, c) {
+  if (!(c.env.LOCAPA_SECRET && c.env.DATABASE_URL)) throw new No(503, "Selling is not set up yet");
+  if (!c.originOk(request.headers.get("origin"))) throw new No(403, `Open ${c.rp}/sell`);
+  if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+    return json({ detail: "That needs a live line" }, 426);
+  }
+  const target = await chat.liveTarget(c, await person(request, c), new URL(request.url).searchParams);
+  const stub = chat.liveStub(c, target.seller);
+  if (!stub) throw new No(503, "Our side did not answer. Try again");
+  // The Worker sets these itself; any the browser sent are dropped.
+  const headers = new Headers(request.headers);
+  headers.delete("x-locapa-side"); headers.delete("x-locapa-peer");
+  headers.set("x-locapa-side", target.side);
+  if (target.peer) headers.set("x-locapa-peer", target.peer);
+  return stub.fetch(new Request(request.url, { headers }));
+}
+
 export default {
   async fetch(request, env, ctx) {
     const c = context(request, env, ctx);
@@ -262,6 +309,7 @@ export default {
       if (path === "/health" && request.method === "GET") return json({ ok: true });
       if (path === "/api/parts" && request.method === "GET") return await openParts(request, c, (u) => parts.search(c, u));
       if (path === "/api/part" && request.method === "GET") return await openParts(request, c, (u) => parts.detail(c, u.get("id")));
+      if (path === "/api/live" && request.method === "GET") return await live(request, c);
       const route = ROUTES[`${request.method} ${path}`];
       if (route) return await route(request, c);
       const m = /^\/photo\/([^/]+)\/([^/]+)$/.exec(path);
