@@ -61,6 +61,7 @@ section{display:none}body[data-view=about] [data-screen=about],body[data-view=ne
   <p class="say" role="status"></p><button class="btn" id="send"></button><p class="hint">We look at every part before it goes live.</p></form></section>
 </main>
 <script src="/cars.js"></script><script src="/photos.js"></script>
+<script src="/live.js"></script>
 <script>
 'use strict';
 const $=i=>document.getElementById(i),B=document.body,ua=navigator.userAgent;
@@ -119,7 +120,7 @@ $('have').onclick=$('later').onclick=()=>home().catch(x=>say(x.message));
 
 /* the seller's own page */
 async function home(){who=await ask('me');if(after==='part'){after='';paint();show('part');say('You are in again. Send it now');return}mine_()}
-function mine_(g){if(g)who=g;/* came from Capa to log in: back to the chat */if(sessionStorage.capa){delete sessionStorage.capa;location.replace('/capa');return}paint();show('me')}
+function mine_(g){if(g)who=g;localStorage.chats='1';/* came from Capa to log in: back to the chat */if(sessionStorage.capa){delete sessionStorage.capa;location.replace('/capa');return}paint();show('me')}
 const STATE={waiting:['We are looking at it','var(--warn)'],live:['Live','var(--color-2)'],no:['Not listed','var(--color-4)'],sold:['Sold','var(--color-3)']};
 const fits=p=>(p.from===p.to?p.from:p.from+' to '+p.to)+' '+p.make+' '+p.model;
 function paint(){$('who').textContent=who.name;$('as').textContent=who.phone;$('desk').hidden=!who.owner;
@@ -128,7 +129,7 @@ function paint(){$('who').textContent=who.name;$('as').textContent=who.phone;$('
    make('div',{className:'acts'},p.state!=='sold'?text('Edit',()=>start(p)):null,p.state==='live'?text('Mark sold',()=>act('part/sold',p)):null,text('Remove',()=>confirm('Remove '+p.title+'?')&&act('part/delete',p))))}):[make('div',{className:'box'},make('b',{textContent:'No parts yet'}),make('p',{className:'hint',textContent:'Your first one takes about a minute.'}))]))}
 async function act(u,p){try{who=await ask(u,{id:p.id});paint();say('')}catch(e){if(e.status===401)unlock('open');else say(e.message)}}
 $('post').onclick=()=>start();
-async function leave(u){try{await ask(u,{});who=null;show('about')}catch(e){say(e.message)}}
+async function leave(u){try{await ask(u,{});who=null;localStorage.removeItem('chats');show('about')}catch(e){say(e.message)}}
 $('out').onclick=()=>leave('out');$('del').onclick=()=>{if(confirm('Delete your account and all your parts? This cannot be undone.'))leave('delete')};
 
 /* one part. Photos are made small here, before they leave the phone; that also removes where they were taken */
@@ -152,4 +153,5 @@ $('partform').onsubmit=async e=>{e.preventDefault();const v=k=>$(k).value.trim()
 /* arriving: from an email link, or already logged in */
 if(/^#in=[\w-]{20,}$/.test(location.hash)){token=location.hash.slice(4);history.replaceState(null,'',location.pathname);show('link',true)}
 else ask('me').then(g=>{if(B.dataset.view==='about')mine_(g)}).catch(()=>{});
+chatMenu();
 </script></body></html>

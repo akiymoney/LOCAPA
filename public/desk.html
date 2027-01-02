@@ -17,6 +17,7 @@ main{max-width:987px}.tabs{display:flex;gap:8px;margin-top:21px}.tabs button{min
 <main><h1 id="head">Approve parts</h1><div class="tabs" id="tabs" hidden><button type="button" id="waiting" aria-pressed="true"></button><button type="button" id="live" aria-pressed="false"></button></div>
 <p class="say" id="say" role="status"></p><div class="list" id="list"></div><a class="btn" id="in" href="/sell" hidden>Log in</a></main>
 <script src="/view.js"></script>
+<script src="/live.js"></script>
 <script>
 'use strict';
 const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o||{});e.append(...k.filter(Boolean));return e},say=t=>{$('say').textContent=t||''};
@@ -38,4 +39,5 @@ function card(p){const box=make('div',{className:'box'}),go=make('div',{classNam
   make('small',{textContent:p.photos.length+(p.photos.length===1?' photo':' photos')+', sent '+ago(p.sent)+' ago\n'+p.seller+', '+p.phone+', '+p.email,style:'white-space:pre-line'}),go);return box}
 for(const t of ['waiting','live'])$(t).onclick=()=>{tab=t;say('');paint()};
 load();
+chatMenu();
 </script></body></html>

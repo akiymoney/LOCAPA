@@ -22,7 +22,7 @@ export class No extends Error {
 export const WAIT = 377; // seconds a question to a phone stays good
 export const MOST_WAITING = 2584; // questions kept at once; the oldest goes first
 export const DAYS = 34; // logged in on one device
-export const HOUR = { start: 55, join: 8, link: 8, mail: 3, photo: 89, studio: 55, capa: 89, capaVisitor: 21 }; // per internet address and hour; links per email, photos, studio and Capa per seller, Capa for visitors per address
+export const HOUR = { start: 55, join: 8, link: 8, mail: 3, photo: 89, studio: 55, capa: 89, capaVisitor: 21, chatLine: 144, chatNew: 8 }; // per internet address and hour; links per email, photos, studio and Capa per seller, Capa for visitors per address
 export const COOKIE = "locapa_seller";
 export const LINK = 13; // minutes a link from an email is good, once
 const AGAIN = "That took too long. Try again";
@@ -116,6 +116,8 @@ async function calm(ctx, what, key) {
 export const calmPhoto = (ctx, sellerId) => calm(ctx, "photo", "seller|" + sellerId);
 export const calmStudio = (ctx, sellerId) => calm(ctx, "studio", "seller|" + sellerId);
 export const calmCapa = (ctx, who) => who ? calm(ctx, "capa", "seller|" + who.id) : calm(ctx, "capaVisitor", ctx.address);
+export const calmChatLine = (ctx, person) => calm(ctx, "chatLine", "person|" + person);
+export const calmChatNew = (ctx, address) => calm(ctx, "chatNew", address);
 export const isOwner = (v) => v === true || v === "t";
 
 async function ask(ctx, kind, data) {

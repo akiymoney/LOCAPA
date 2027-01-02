@@ -9,5 +9,7 @@
   "ai": { "binding": "AI" },
   "images": { "binding": "IMAGES" },
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "locapa-photos" }],
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "Live" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Live"] }],
   "observability": { "enabled": true }
 }

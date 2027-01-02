@@ -9,3 +9,7 @@
 /capa
   X-Frame-Options: DENY
   Cache-Control: private, no-store
+
+/chat
+  X-Frame-Options: DENY
+  Cache-Control: private, no-store

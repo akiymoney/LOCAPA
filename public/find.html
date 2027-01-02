@@ -22,11 +22,12 @@ details{margin-top:8px}summary{display:inline-flex;align-items:center;min-height
     <select id="make" aria-label="Make"></select><select id="model" aria-label="Model"></select>
     <input id="year" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Year">
     <select id="category" aria-label="Category"></select><select id="county" aria-label="County"></select>
-    <select id="uber" aria-label="Delivery"><option value="">Any delivery</option><option value="1">Can go by Uber</option></select></div></details>
+    <select id="uber" aria-label="Delivery"><option value="">Any delivery</option><option value="1">By Uber</option></select></div></details>
   <p id="count" role="status"></p><div class="parts" id="parts"></div><button type="button" class="btn line" id="more" hidden>More parts</button>
   <div id="none" hidden><button type="button" class="btn line" id="all">Show all parts</button><a class="btn" href="/sell">Sell a part</a></div>
 </main>
 <script src="/cars.js"></script>
+<script src="/live.js"></script>
 <script>
 'use strict';
 const $=i=>document.getElementById(i),make=(t,o,...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e},KEYS=['make','model','year','category','county','uber'];
@@ -46,4 +47,5 @@ function go(){const u=asked().toString();if(u!==location.search.slice(1))history
 $('form').onsubmit=e=>{e.preventDefault();$('q').blur();go()};$('make').onchange=()=>{models();go()};for(const k of ['model','category','county','uber'])$(k).onchange=go;
 $('year').oninput=()=>{if(/^(\d{4})?$/.test($('year').value))go()};$('more').onclick=()=>load(true);$('all').onclick=()=>{history.pushState(null,'','/find');read();load()};
 addEventListener('popstate',()=>{read();load()});read();load();
+chatMenu();
 </script></body></html>
