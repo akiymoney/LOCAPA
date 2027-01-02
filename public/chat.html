@@ -41,7 +41,7 @@ let chats=[];
 function rows(){$('none').hidden=!!chats.length;$('rows').replaceChildren(...chats.map(c=>make('a',{className:'row lamp'+(c.live?' on':'')+(c.new?' new':''),href:'/chat?id='+c.id},c.photo?make('img',{src:c.photo,alt:''}):make('i',{className:'no'}),
  make('div',{},make('span',{className:'who'},c.name,lamp(c.live)),make('span',{textContent:(c.last.mine?'You: ':'')+c.last.text}),make('small',{textContent:c.title+' · '+money(c.price)})),make('aside',{},ago(c.last.at),c.new?make('b',{className:'count',textContent:c.new}):null))))}
 async function list(){const load=async()=>{chats=(await call('chats')).chats;if(chats.length)localStorage.chats='1';rows()};await load();$('list').hidden=false;
- if(chats.length)live('',m=>{if(m.t==='live'&&m.peer){for(const c of chats)if(c.peer===m.peer)c.live=m.on;rows()}if(m.t==='line'||m.t==='gone')load().catch(()=>{})})}
+ if(chats.length)live('',m=>{if(m.t==='live'&&m.peer){for(const c of chats)if(c.peer===m.peer)c.live=m.on;rows()}if(m.t==='line'||m.t==='gone')load().catch(()=>{})},()=>load().catch(()=>{}))}
 
 /* ---- one chat */
 let chat,last=0,day='',hang=null;const seen=new Set(),sent=new Set(); /* sent: my own lines, already on this page when they come back over the live line */
@@ -50,12 +50,14 @@ const low=()=>scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
 function stamp(at){const e=$('lines').querySelector('em'),d=at.toDateString();if(e)e.remove();if(d!==day){day=d;$('lines').append(make('time',{textContent:at.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})}))}}
 function put(l){if(seen.has(l.id))return;seen.add(l.id);last=Math.max(last,l.id);stamp(new Date(l.at));
  $('lines').append(make('p',{className:l.mine?'me':'',textContent:l.text,title:ago(l.at)}))}
-async function more(){const g=await call('chat?id='+chat.id+'&after='+last);g.lines.forEach(put);light(g.chat.live);if(g.lines.length){low();read()}}
+async function more(){const g=await call('chat?id='+chat.id+'&after='+last);if(g.lines.some(l=>l.mine)&&$('lines').querySelector('.going'))return void setTimeout(ask,1e3); /* one of mine is still on its way: ask again, so it is not shown twice */
+ g.lines.forEach(put);light(g.chat.live);if(g.lines.length){low();read()}}
+async function ask(){try{if(chat.id)await more();else light((await call('chat?part='+chat.part)).chat.live)}catch(e){if(e.status===404&&chat.id)over();else if(!e.status)light(false)}}
 const read=()=>{if(!document.hidden&&chat.id&&last)call('chat/seen',{id:chat.id,line:last}).catch(()=>{})};
 function listen(){if(hang)hang();hang=live(chat.id?'?chat='+chat.id:'?part='+chat.part,m=>{
- if(m.t==='open'&&chat.id)more().catch(()=>{});
+ if(m.t==='open'&&chat.id)ask();
  if(m.t==='live'&&(!m.peer||m.peer===chat.peer))light(m.on);if(m.t==='shut'&&!document.hidden)light(false);
- if(m.t==='line'&&m.chat===chat.id&&!seen.has(m.id)&&!sent.has(m.key)){put(m);low();read()}if(m.t==='gone'&&m.chat===chat.id)over()})}
+ if(m.t==='line'&&m.chat===chat.id&&!seen.has(m.id)&&!sent.has(m.key)){put(m);low();read()}if(m.t==='gone'&&m.chat===chat.id)over()},ask)}
 function over(){if(hang)hang();$('one').querySelector('.ask').hidden=true;$('drop').hidden=$('bell').hidden=true;$('bad').textContent='This chat was deleted';scrollTo(0,0)}
 async function one(){const g=await call(url.get('id')?'chat?id='+encodeURIComponent(url.get('id')):'chat?part='+encodeURIComponent(url.get('part')));chat=g.chat;
  document.title=chat.name+' | LOCAPA';$('peer').textContent=chat.name;$('what').textContent=chat.title+' · '+money(chat.price);if(chat.part)$('about').href='/part?id='+chat.part;if(chat.photo){$('pic').src=chat.photo;$('pic').hidden=false;$('nopic').hidden=true}
